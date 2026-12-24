@@ -18,6 +18,7 @@ struct PunctScanTests {
         #expect(found(source) == expected)
     }
 
+    // spectra-scenario: punct-check / Marks that open nothing / an escaped dollar sign
     @Test(arguments: [
         "這是\\$100的例子\n例如:乙",
         "價格\\$5\n\\$6\n例如:乙",
@@ -34,6 +35,7 @@ struct PunctScanTests {
         #expect(found(source).last?.hasSuffix("::") == true)
     }
 
+    // spectra-scenario: punct-check / Text that is skipped / display mathematics and a comment at the end of a line
     @Test(arguments: [
         "式 $甲,乙$ 完",
         "式 $甲\n,乙$ 完",
@@ -60,6 +62,7 @@ struct PunctScanTests {
         #expect(found(source) == [])
     }
 
+    // spectra-scenario: punct-check / Text that is skipped / text after skipped text
     @Test(arguments: [
         ("$a$,乙", ["1:,"]),
         ("\\(a\\),乙 \\[b\\]:丙", ["1:,", "1::"]),
@@ -90,6 +93,7 @@ struct PunctCheckToolTests {
 
     init() throws { directory = try TemporaryDirectory() }
 
+    // spectra-scenario: punct-check / A single file / a file that is not LaTeX source
     @Test(arguments: ["paper.docx", "notes.md", "paper"])
     func `A single file that is not a .tex file is refused`(name: String) throws {
         let path = try directory.write("例如:乙", to: name)
@@ -99,6 +103,7 @@ struct PunctCheckToolTests {
         #expect(!report.contains(clean))
     }
 
+    // spectra-scenario: punct-check / A single file / a source that is not UTF-8
     @Test
     func `A .tex file that is not UTF-8 text is reported as unreadable`() throws {
         let path = try directory.write(Data([0x50, 0x4B, 0x03, 0xFF, 0xFE, 0x00]), to: "a.tex")
@@ -116,6 +121,7 @@ struct PunctCheckToolTests {
         #expect(punctCheck(sourcePath: path).contains("✅ 沒有發現半形標點 issue"))
     }
 
+    // spectra-scenario: punct-check / A directory / one unreadable file
     @Test
     func `A directory report names the files it could not read`() throws {
         try directory.write("甲，乙", to: "good.tex")
@@ -131,6 +137,7 @@ struct PunctCheckToolTests {
         #expect(report.contains("bad.tex"))
     }
 
+    // spectra-scenario: punct-check / A directory / no LaTeX source
     @Test
     func `A directory without .tex files is not reported as clean`() throws {
         try directory.write("甲,乙", to: "notes.md")

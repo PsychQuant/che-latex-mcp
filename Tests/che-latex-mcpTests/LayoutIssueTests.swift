@@ -35,6 +35,7 @@ struct LayoutIssueTests {
         }
     }
 
+    // spectra-scenario: layout-issues / The last line is a heading / a larger line on page 2 of 4
     @Test
     func `A heading left at the bottom of a page is reported there`() throws {
         let report = try report(document(4, headingAt: [2]))
@@ -44,6 +45,7 @@ struct LayoutIssueTests {
         #expect(!report.contains("✅"))
     }
 
+    // spectra-scenario: layout-issues / The last line is a heading / a range that does not start at page 1
     @Test(arguments: [("5-7", [6, 7]), ("6", [6]), ("1-5", []), ("3,7", [7])])
     func `A page range that does not start at page 1 is checked in full`(range: String, expected: [Int]) throws {
         let report = try report(document(8, headingAt: [6, 7]), range: range)
@@ -59,11 +61,13 @@ struct LayoutIssueTests {
         #expect(part.section(widow) == whole.section(widow))
     }
 
+    // spectra-scenario: layout-issues / The last line is a heading / the last page
     @Test(arguments: [nil, "4", "3-4"])
     func `The last page of the document is checked`(range: String?) throws {
         #expect(try pages(widow, in: report(document(4, headingAt: [4]), range: range)) == [4])
     }
 
+    // spectra-scenario: layout-issues / The last line is a heading / a bold line of body size
     @Test
     func `A bold line of body size is a heading`() throws {
         let page = numbered(TestPDF.body(20) + [.text("1.2.3 Made up heading", y: 80, font: .bold)], 1)
@@ -114,6 +118,7 @@ struct LayoutIssueTests {
         #expect(try pages(widow, in: report([numbered(slide, 1), numbered(slide, 2)])) == [1, 2])
     }
 
+    // spectra-scenario: layout-issues / A short line at the top / a heading at the top of a page
     @Test
     func `A short line at the top of a page is not a widow heading`() throws {
         let report = try report([
@@ -171,6 +176,7 @@ struct LayoutIssueTests {
         ]
     }()
 
+    // spectra-scenario: layout-issues / The data does not settle it / conditions and reasons
     @Test(arguments: undecidedCases)
     func `A page that cannot be decided is listed with the reason`(page: TestPDF.Page, reason: String) throws {
         let report = try report([page, .init(items: TestPDF.body(40)), .init(items: TestPDF.body(40))])

@@ -163,14 +163,27 @@ private struct BodyText {
     let isBold: Bool
     /// The width of a full line.
     let lineWidth: Double
+    /// Every size in which three or more lines follow each other. A document with long listings in small type
+    /// has text in two sizes, and a line in the larger one is not a heading for that reason.
+    private let textSizes: Set<Double>
 
-    init(rows: [PageRow]) {
+    init(pages: [[PageRow]]) {
+        let rows = pages.flatMap { $0 }
+        textSizes = Set(pages.flatMap { rows in
+            rows.indices.dropFirst(2).filter { rows[$0].size == rows[$0 - 1].size && rows[$0].size == rows[$0 - 2].size }
+                .map { rows[$0].size }
+        })
         size = PageRowReader.mostCommon(rows.flatMap { Array(repeating: $0.size, count: $0.text.count) }) ?? 0
         let lines = rows.filter { [size] in $0.size == size }
         isBold = lines.count { $0.weight == .bold } * 2 > lines.count
         // Most lines are full; a few, such as tables, can be wider.
         let widths = lines.map { Double($0.bounds.width) }.sorted()
         lineWidth = widths.isEmpty ? 0 : widths[widths.count * 9 / 10]
+    }
+
+    /// Whether `row` is larger than the body text, in a size in which the document also has text.
+    func isLargerText(_ row: PageRow) -> Bool {
+        row.size >= 1.07 * size && row.weight != .bold && textSizes.contains(row.size)
     }
 }
 
@@ -184,7 +197,7 @@ final class PageLayout {
 
     private let document: PDFDocument
     private var rowsByPage: [Int: [PageRow]] = [:]
-    private lazy var body = BodyText(rows: samplePages.flatMap(allRows(ofPage:)))
+    private lazy var body = BodyText(pages: samplePages.map(allRows(ofPage:)))
 
     init(document: PDFDocument) {
         self.document = document
@@ -214,21 +227,35 @@ final class PageLayout {
         let index = number - 1
         guard let page = document.page(at: index) else { return .fine }
         guard page.rotation % 360 == 0 else { return .undecided(text: nil, reason: "頁面旋轉過") }
-        let (rows, footerTop) = content(ofPage: index)
-        guard !allRows(ofPage: index).isEmpty else {
+        let (rows, footer, footerTop) = content(ofPage: index)
+        guard !rows.isEmpty else {
+            // Only running lines, or nothing: look between them.
             let bounds = page.bounds(for: .mediaBox)
-            return PageInk.hasInk(page, from: bounds.minY, to: bounds.maxY)
+            let lines = allRows(ofPage: index).map(\.bounds)
+            let low = lines.filter { $0.midY < bounds.midY }.map(\.maxY).max().map { $0 + 3 } ?? bounds.minY
+            let high = lines.filter { $0.midY >= bounds.midY }.map(\.minY).min().map { $0 - 3 } ?? bounds.maxY
+            return PageInk.hasInk(page, from: low, to: high)
                 ? .undecided(text: nil, reason: "這一頁沒有可讀的文字") : .fine
         }
+        if let line = footer.dropLast().first(where: isProminent) {
+            return .undecided(text: line.text, reason: "前後幾頁在同一個高度有同樣的一行，可能是標題，也可能是頁尾")
+        }
 
-        // A few lines of small type at the bottom are notes or a caption; a longer run is text in its own right.
-        let small = rows.reversed().prefix { $0.size < 0.93 * body.size }.count
-        let above = small <= 4 ? Array(rows.dropLast(small)) : rows
-        guard let last = above.last, !endsSentence(last.text), last.size >= 0.93 * body.size else { return .fine }
+        // Small type at the bottom is a note or a caption, unless it fills a good part of the page.
+        let small = rows.reversed().prefix { $0.size < 0.93 * body.size }
+        let smallHeight = (small.last?.bounds.maxY ?? 0) - (small.first?.bounds.minY ?? 0)
+        let isText = smallHeight > page.bounds(for: .mediaBox).height / 3
+        let above = isText ? rows : Array(rows.dropLast(small.count))
+        guard let last = above.last else { return .fine }
         guard isProminent(last) else {
+            if let heading = headingAboveFigure(above, on: page) {
+                return .undecided(text: heading.text, reason: "下面是圖表，看不出後面有沒有內文")
+            }
             let isShort = last.bounds.width < 0.9 * body.lineWidth
-            return last.weight == .unknown && isShort && small == 0
-                ? .undecided(text: last.text, reason: "字型不在這台機器上，看不出粗細") : .fine
+            guard isShort, !Self.endsSentence(last.text), last.size >= 0.93 * body.size else { return .fine }
+            if last.weight == .unknown { return .undecided(text: last.text, reason: "字型不在這台機器上，看不出粗細") }
+            return body.isLargerText(last)
+                ? .undecided(text: last.text, reason: "字級比大部分的文字大，但別處的內文也用這個字級") : .fine
         }
 
         guard above.contains(where: { !isProminent($0) && $0.size >= 0.93 * body.size }) else {
@@ -237,7 +264,7 @@ final class PageLayout {
         if last.bounds.width > 0.95 * body.lineWidth {
             return .undecided(text: last.text, reason: "這一行排滿整行，可能是大字或粗體段落的一部分")
         }
-        if small > 0 {
+        if !small.isEmpty {
             return .undecided(text: last.text, reason: "下面只有小字，可能是註腳，也可能是圖表說明")
         }
         if PageInk.hasInk(page, from: footerTop, to: last.bounds.minY - 3) {
@@ -248,24 +275,37 @@ final class PageLayout {
 
     // MARK: Headings
 
-    /// Larger than the body text, or bold in a document whose body text is not.
+    /// Larger than the body text, or bold in a document whose body text is not; and not the end of a sentence.
     private func isProminent(_ row: PageRow) -> Bool {
-        row.size >= 1.07 * body.size || (row.weight == .bold && !body.isBold && row.size >= 0.93 * body.size)
+        guard !Self.endsSentence(row.text), !body.isLargerText(row) else { return false }
+        return row.size >= 1.07 * body.size || (row.weight == .bold && !body.isBold && row.size >= 0.93 * body.size)
     }
 
-    private func endsSentence(_ text: String) -> Bool {
-        text.last.map { "。．.，,、；;：:".contains($0) } ?? false
+    /// The last mark before closing quotes and brackets. PDFKit gives some full stops in their vertical form.
+    static func endsSentence(_ text: String) -> Bool {
+        text.last { !"」』）)”’\"'".contains($0) }.map { "。．.，,、；;：:︒︐︑︔︓".contains($0) } ?? false
+    }
+
+    /// The last heading, when a figure or a table stands right below it and at most five lines end the page.
+    /// They can be its caption. A table is known by its caption only.
+    private func headingAboveFigure(_ rows: [PageRow], on page: PDFPage) -> PageRow? {
+        guard let index = rows.lastIndex(where: isProminent), index > 0, index + 1 < rows.count else { return nil }
+        let heading = rows[index], next = rows[index + 1]
+        if next.text.starts(with: /(圖|表|Figure|Fig\.|Table)\s*\d/) { return heading }
+        let gap = heading.bounds.minY - next.bounds.maxY
+        guard rows.count - index - 1 <= 5, gap > 2 * body.size else { return nil }
+        return PageInk.hasInk(page, from: next.bounds.maxY + 3, to: heading.bounds.minY - 3) ? heading : nil
     }
 
     // MARK: Running headers and footers
 
-    /// The rows of a page without its running header and footer, and the height at which the footer begins.
-    private func content(ofPage index: Int) -> (rows: [PageRow], footerTop: CGFloat) {
+    /// The rows of a page without its running header and footer, the footer, and the height at which it begins.
+    private func content(ofPage index: Int) -> (rows: [PageRow], footer: [PageRow], footerTop: CGFloat) {
         let all = allRows(ofPage: index)
         let rest = Array(all.dropFirst(runningCount(all, page: index)))
         let footer = runningCount(rest.reversed(), page: index)
         let bottom = document.page(at: index)?.bounds(for: .mediaBox).minY ?? 0
-        return (Array(rest.dropLast(footer)), footer > 0 ? rest[rest.count - footer].bounds.maxY + 1 : bottom)
+        return (rest.dropLast(footer), rest.suffix(footer), footer > 0 ? rest[rest.count - footer].bounds.maxY + 1 : bottom)
     }
 
     /// How many of `rows`, from the first, are running lines. At most one of them is a bare page number.

@@ -36,8 +36,8 @@ struct LayoutIssueTests {
     }
 
     // spectra-scenario: layout-issues / The last line is a heading / a larger line on page 2 of 4
-    @Test
-    func `A heading left at the bottom of a page is reported there`() throws {
+    @Test("A heading left at the bottom of a page is reported there")
+    func aHeadingLeftAtTheBottomOfAPageIsReportedThere() throws {
         let report = try report(document(4, headingAt: [2]))
         #expect(pages(widow, in: report) == [2])
         #expect(report.section(widow)?.first?.contains("3.6 Made up heading") == true)
@@ -46,14 +46,14 @@ struct LayoutIssueTests {
     }
 
     // spectra-scenario: layout-issues / The last line is a heading / a range that does not start at page 1
-    @Test(arguments: [("5-7", [6, 7]), ("6", [6]), ("1-5", []), ("3,7", [7])])
-    func `A page range that does not start at page 1 is checked in full`(range: String, expected: [Int]) throws {
+    @Test("A page range that does not start at page 1 is checked in full", arguments: [("5-7", [6, 7]), ("6", [6]), ("1-5", []), ("3,7", [7])])
+    func aPageRangeThatDoesNotStartAtPage1IsCheckedInFull(range: String, expected: [Int]) throws {
         let report = try report(document(8, headingAt: [6, 7]), range: range)
         #expect(pages(widow, in: report) == expected)
     }
 
-    @Test
-    func `A page range gives the same answer as the whole of a long document`() throws {
+    @Test("A page range gives the same answer as the whole of a long document")
+    func aPageRangeGivesTheSameAnswerAsTheWholeOfALongDocument() throws {
         let document = document(60, headingAt: [31])
         let whole = try report(document)
         let part = try report(document, range: "30-32")
@@ -62,20 +62,20 @@ struct LayoutIssueTests {
     }
 
     // spectra-scenario: layout-issues / The last line is a heading / the last page
-    @Test(arguments: [nil, "4", "3-4"])
-    func `The last page of the document is checked`(range: String?) throws {
+    @Test("The last page of the document is checked", arguments: [nil, "4", "3-4"])
+    func theLastPageOfTheDocumentIsChecked(range: String?) throws {
         #expect(try pages(widow, in: report(document(4, headingAt: [4]), range: range)) == [4])
     }
 
     // spectra-scenario: layout-issues / The last line is a heading / a bold line of body size
-    @Test
-    func `A bold line of body size is a heading`() throws {
+    @Test("A bold line of body size is a heading")
+    func aBoldLineOfBodySizeIsAHeading() throws {
         let page = numbered(TestPDF.body(20) + [.text("1.2.3 Made up heading", y: 80, font: .bold)], 1)
         #expect(try pages(widow, in: report([page, numbered(TestPDF.body(20), 2)])) == [1])
     }
 
-    @Test
-    func `A heading over two lines is reported once`() throws {
+    @Test("A heading over two lines is reported once")
+    func aHeadingOverTwoLinesIsReportedOnce() throws {
         let heading: [TestPDF.Item] = [
             .text("2 A made up heading that is long enough to need", y: 98, size: 14, font: .bold),
             .text("a second line", y: 80, size: 14, font: .bold),
@@ -84,8 +84,8 @@ struct LayoutIssueTests {
         #expect(pages(widow, in: report) == [1])
     }
 
-    @Test
-    func `Running headers and footers are not the first or the last line`() throws {
+    @Test("Running headers and footers are not the first or the last line")
+    func runningHeadersAndFootersAreNotTheFirstOrTheLastLine() throws {
         let running: [TestPDF.Item] = [
             .text("Notes", y: 800), .text("Draft of a made up document, page x", y: 40, size: 14, font: .bold),
             .box(x: 72, y: 54, width: 450, height: 0.5), .box(x: 72, y: 792, width: 450, height: 0.5),
@@ -101,16 +101,16 @@ struct LayoutIssueTests {
         #expect(report.section(undecided) == nil)
     }
 
-    @Test
-    func `A page with little body text above the heading is checked`() throws {
+    @Test("A page with little body text above the heading is checked")
+    func aPageWithLittleBodyTextAboveTheHeadingIsChecked() throws {
         let page = numbered([
             .text("the short end of a paragraph.", y: 700), .text("2 A made up heading, wider than that", y: 80, size: 14, font: .bold),
         ], 1)
         #expect(try pages(widow, in: report([page, numbered(TestPDF.body(20), 2)])) == [1])
     }
 
-    @Test
-    func `A page repeated on the next page is content, not a running header`() throws {
+    @Test("A page repeated on the next page is content, not a running header")
+    func aPageRepeatedOnTheNextPageIsContentNotARunningHeader() throws {
         // As in slides that show one more item at a time.
         let slide: [TestPDF.Item] = (0..<12).map {
             .text("Made up line \(["a", "b", "c", "d"][$0 % 4]) that is the same on every page of the document", y: 700 - Double($0) * 14)
@@ -119,8 +119,8 @@ struct LayoutIssueTests {
     }
 
     // spectra-scenario: layout-issues / A short line at the top / a heading at the top of a page
-    @Test
-    func `A short line at the top of a page is not a widow heading`() throws {
+    @Test("A short line at the top of a page is not a widow heading")
+    func aShortLineAtTheTopOfAPageIsNotAWidowHeading() throws {
         let report = try report([
             numbered(TestPDF.body(40), 1),
             numbered([.text("2 Notes", y: 720, size: 14, font: .bold)] + TestPDF.body(40), 2),
@@ -131,8 +131,8 @@ struct LayoutIssueTests {
         #expect(report.section(shortTop)?.first?.contains("2 Notes") == true)
     }
 
-    @Test
-    func `Pieces at the same height are one line`() throws {
+    @Test("Pieces at the same height are one line")
+    func piecesAtTheSameHeightAreOneLine() throws {
         // A raised symbol above the first line, and a section number set apart from its title.
         let page = numbered([.text("n", y: 706, size: 6, x: 300), .text("Z", y: 690, size: 30, x: 300)]
             + TestPDF.body(20) + [
@@ -143,20 +143,20 @@ struct LayoutIssueTests {
         #expect(report.section(widow) == ["- p.1: 「2.1 Made up heading」"])
     }
 
-    @Test(arguments: [
+    @Test("A last line that is not a heading is not reported", arguments: [
         TestPDF.Item.text("the short end of a paragraph.", y: 80),
         .text("an end without a full stop", y: 80),
         .text("Note: a bold sentence at the end of a paragraph.", y: 80, font: .bold),
         .text("a caption in small type", y: 80, size: 8, font: .bold),
     ])
-    func `A last line that is not a heading is not reported`(last: TestPDF.Item) throws {
+    func aLastLineThatIsNotAHeadingIsNotReported(last: TestPDF.Item) throws {
         let report = try report([numbered(TestPDF.body(20) + [last], 1), numbered(TestPDF.body(20), 2)])
         #expect(report.section(widow) == nil)
         #expect(report.section(undecided) == nil)
     }
 
-    @Test
-    func `A heading followed by text on the same page is not reported`() throws {
+    @Test("A heading followed by text on the same page is not reported")
+    func aHeadingFollowedByTextOnTheSamePageIsNotReported() throws {
         let page = numbered(
             TestPDF.body(20) + [.text("2 Made up heading", y: 120, size: 14, font: .bold)]
                 + TestPDF.body(2, from: 100), 1)
@@ -168,7 +168,17 @@ struct LayoutIssueTests {
         return [
             (.init(items: TestPDF.body(20) + [heading, .box(x: 100, y: 100, width: 300, height: 150)]), "圖形"),
             (.init(items: TestPDF.body(20) + [heading, .text("1 A made up note in small type", y: 80, size: 8)]), "小字"),
+            (.init(items: TestPDF.body(20) + [heading] + (0..<8).map {
+                .text("line \($0) of a long made up note in small type", y: 150 - Double($0) * 10, size: 8)
+            }), "小字"),
+            (.init(items: TestPDF.body(20) + [
+                heading, .box(x: 100, y: 120, width: 300, height: 130), .text("A made up caption without a number.", y: 90),
+            ]), "圖表"),
+            (.init(items: TestPDF.body(20) + [heading, .text("Table 2 A made up caption of body size.", y: 200)]), "圖表"),
             (.init(items: TestPDF.body(20) + [.text("1.2.3 Made up heading", y: 300, font: .missing)]), "粗細"),
+            (.init(items: TestPDF.body(20) + [
+                .text("1.2.3 Made up heading", y: 300, font: .missing), .text("1 A made up note in small type", y: 80, size: 8),
+            ]), "粗細"),
             (.init(items: TestPDF.body(20) + [.text(TestPDF.bodyLine, y: 300, font: .bold)]), "排滿整行"),
             (.init(items: [.text("Part One", y: 500, size: 24, font: .bold)]), "沒有內文"),
             (.init(items: TestPDF.body(20) + [heading], rotation: 90), "旋轉"),
@@ -177,8 +187,8 @@ struct LayoutIssueTests {
     }()
 
     // spectra-scenario: layout-issues / The data does not settle it / conditions and reasons
-    @Test(arguments: undecidedCases)
-    func `A page that cannot be decided is listed with the reason`(page: TestPDF.Page, reason: String) throws {
+    @Test("A page that cannot be decided is listed with the reason", arguments: undecidedCases)
+    func aPageThatCannotBeDecidedIsListedWithTheReason(page: TestPDF.Page, reason: String) throws {
         let report = try report([page, .init(items: TestPDF.body(40)), .init(items: TestPDF.body(40))])
         #expect(report.section(widow) == nil)
         #expect(pages(undecided, in: report) == [1])
@@ -186,8 +196,55 @@ struct LayoutIssueTests {
         #expect(!report.contains("✅ 沒有發現明顯排版 issue"))
     }
 
-    @Test
-    func `Body text in a font whose weight is unknown is not listed`() throws {
+    // spectra-scenario: layout-issues / The data does not settle it / a document with text in two sizes
+    @Test("In a document with text in two sizes, a line in the larger size is not reported as a heading")
+    func inADocumentWithTextInTwoSizesALineInTheLargerSizeIsNotReportedAsAHeading() throws {
+        let listing: [TestPDF.Item] = (0..<45).map {
+            .text("a made up line of a long listing, in small type, number \($0)", y: 640 - Double($0) * 11, size: 8)
+        }
+        let page = { (last: TestPDF.Item) in
+            TestPDF.Page(items: TestPDF.body(4) + listing + [last])
+        }
+        let report = try report([
+            page(.text("a line of text without a full stop", y: 80)), page(.text("a line of text.", y: 80)),
+            page(.text("2 Made up heading", y: 80, size: 14, font: .bold)),
+        ])
+        #expect(pages(widow, in: report) == [3])
+        #expect(pages(undecided, in: report) == [1])
+        #expect(report.section(undecided)?.first?.contains("字級") == true)
+    }
+
+    // spectra-scenario: layout-issues / The data does not settle it / the same line on neighbouring pages
+    @Test("A heading that nearby pages repeat at the same height is listed as undecided")
+    func aHeadingThatNearbyPagesRepeatAtTheSameHeightIsListedAsUndecided() throws {
+        let page = { number in
+            numbered(TestPDF.body(20) + [.text("Practice", y: 80, size: 14, font: .bold)], number)
+        }
+        let report = try report([page(1), page(2), numbered(TestPDF.body(20), 3)])
+        #expect(report.section(widow) == nil)
+        #expect(pages(undecided, in: report) == [1, 2])
+        #expect(report.section(undecided)?.first?.contains("同樣的一行") == true)
+    }
+
+    @Test("A page with only its page number is not listed, and one with a drawing is")
+    func aPageWithOnlyItsPageNumberIsNotListedAndOneWithADrawingIs() throws {
+        let report = try report([
+            numbered(TestPDF.body(40), 1), numbered([], 2),
+            numbered([.box(x: 100, y: 100, width: 300, height: 500)], 3), numbered(TestPDF.body(40), 4),
+        ])
+        #expect(pages(undecided, in: report) == [3])
+    }
+
+    @Test("A sentence can end with a closing quote or a vertical full stop", arguments: [
+        ("這是一句話。", true), ("這是一句話︒", true), ("「這是一句話。」", true), ("a sentence.)", true),
+        ("第三節 虛構的標題", false), ("Is it a heading?", false), ("標題（附錄）", false),
+    ])
+    func aSentenceCanEndWithAClosingQuoteOrAVerticalFullStop(text: String, expected: Bool) {
+        #expect(PageLayout.endsSentence(text) == expected)
+    }
+
+    @Test("Body text in a font whose weight is unknown is not listed")
+    func bodyTextInAFontWhoseWeightIsUnknownIsNotListed() throws {
         let body: [TestPDF.Item] = (0..<20).map { .text(TestPDF.bodyLine, y: 700 - Double($0) * 14, font: .missing) }
         let end = TestPDF.Item.text("the short end of a paragraph.", y: 80, font: .missing)
         let report = try report([.init(items: body), .init(items: body + [end]), .init(items: body)])
@@ -195,12 +252,21 @@ struct LayoutIssueTests {
         #expect(report.section(undecided) == nil)
     }
 
-    @Test
-    func `Page metrics do not call a short first line a widow heading`() throws {
+    @Test("Page metrics do not call a short first line a widow heading")
+    func pageMetricsDoNotCallAShortFirstLineAWidowHeading() throws {
         let path = try directory.write(
             TestPDF.data([.init(items: [.text("2 Notes", y: 720)] + TestPDF.body(20))]), to: "test.pdf")
         let metrics = getPageMetrics(pdfPath: path, pageNumber: 1)
         #expect(!metrics.contains("widow heading"))
         #expect(metrics.contains(shortTop))
+    }
+
+    // spectra-scenario: layout-issues / A short line at the top / a short running header
+    @Test("A short running header is not a short first line, in either tool")
+    func aShortRunningHeaderIsNotAShortFirstLineInEitherTool() throws {
+        let page = TestPDF.Page(items: [.text("Notes", y: 800)] + TestPDF.body(40))
+        let path = try directory.write(TestPDF.data([page, page, page]), to: "test.pdf")
+        #expect(!getPageMetrics(pdfPath: path, pageNumber: 2).contains(shortTop))
+        #expect(detectLayoutIssues(pdfPath: path, pageRange: nil).section(shortTop) == nil)
     }
 }

@@ -8,18 +8,18 @@ private func found(_ source: String) -> [String] {
 }
 
 struct PunctScanTests {
-    @Test(arguments: [
+    @Test("Half-width punctuation next to CJK text is reported", arguments: [
         ("例如:乙", ["1::"]),
         ("甲,乙", ["1:,"]),
         ("甲,乙 $a,b$ 丙;丁", ["1:,", "1:;"]),
         ("(甲) 乙", []),
     ])
-    func `Half-width punctuation next to CJK text is reported`(source: String, expected: [String]) {
+    func halfWidthPunctuationNextToCJKTextIsReported(source: String, expected: [String]) {
         #expect(found(source) == expected)
     }
 
     // spectra-scenario: punct-check / Marks that open nothing / an escaped dollar sign
-    @Test(arguments: [
+    @Test("Nothing before a line hides it", arguments: [
         "這是\\$100的例子\n例如:乙",
         "價格\\$5\n\\$6\n例如:乙",
         "一個沒有成對的 $ 記號\n例如:乙",
@@ -31,12 +31,12 @@ struct PunctScanTests {
         "\\begin{equation} 沒有關上\n例如:乙",
         "換行\\\\[2pt]\n例如:乙",
     ])
-    func `Nothing before a line hides it`(source: String) {
+    func nothingBeforeALineHidesIt(source: String) {
         #expect(found(source).last?.hasSuffix("::") == true)
     }
 
     // spectra-scenario: punct-check / Text that is skipped / display mathematics and a comment at the end of a line
-    @Test(arguments: [
+    @Test("Mathematics, comments and URLs are not checked", arguments: [
         "式 $甲,乙$ 完",
         "式 $甲\n,乙$ 完",
         "式 $$甲,乙$$ 完",
@@ -56,14 +56,53 @@ struct PunctScanTests {
         "內容% 註:說明",
         "   % 註:說明",
         "網址 \\url{https://example.org/甲,乙}",
-        "甲\\,乙\\;丙",
+        "甲\\,乙\\;丙\\:丁",
+        "\\begin{comment}\n註:說明\n\\end{comment}",
+        "網址 \\url|https://example.org/甲,乙|",
     ])
-    func `Mathematics, comments and URLs are not checked`(source: String) {
+    func mathematicsCommentsAndURLsAreNotChecked(source: String) {
         #expect(found(source) == [])
     }
 
+    // spectra-scenario: punct-check / Text that is skipped / a control symbol and the comment environment
+    @Test("Control symbols and the comment environment are not checked")
+    func controlSymbolsAndTheCommentEnvironmentAreNotChecked() {
+        #expect(found("甲\\,乙") == [])
+        #expect(found("\\begin{comment}\n註:說明\n\\end{comment}\n甲,乙") == ["4:,"])
+    }
+
+    // spectra-scenario: punct-check / Text that is skipped / a percent sign in verbatim text
+    @Test("A percent sign in verbatim text or an address is not a comment", arguments: [
+        "\\verb|%|", "\\verb*|%|", "\\Verb|%|", "\\Verb[x=1]{%}", "\\spverb|%|", "\\lstinline|%|", "\\lstinline{a = {b} % c}",
+        "\\lstinline[language={[LaTeX]TeX}]{%}", "\\mintinline{latex}{%}", "\\mintinline[x]{latex}|%|", "\\mint{latex}|%|",
+        "\\url{a%b}", "\\url|a%b|", "\\url {a%b}", "\\nolinkurl{a%b}", "\\path|a%b|", "\\href{a%b}{乙}", "\\href[page=2]{a%b}{乙}",
+    ])
+    func aPercentSignInVerbatimTextOrAnAddressIsNotAComment(command: String) {
+        #expect(found("甲 \(command) 之後:丙") == ["1::"])
+    }
+
+    // spectra-scenario: punct-check / Marks that open nothing / an environment without its end in the paragraph
+    @Test("An opening mark hides nothing beyond its paragraph and its group", arguments: [
+        "\\iffalse\n\\begin{equation}\n\\fi\n\n甲,乙\n\n\\begin{equation}\nx\n\\end{equation}",
+        "\\newcommand{\\ee}{\\end{equation}}\n\\newcommand{\\be}{\\begin{equation}}\n\n\n甲,乙\n\\begin{equation}x\\end{equation}",
+        "\\newcommand{\\bm}{\\[}\n\n\n\n甲,乙\n\n\\[x\\]",
+        "{$}\n{\\(}\n\n\n甲,乙 $x$ \\(y\\)",
+        "$$$$\n\n\n\n甲,乙$$x$$",
+    ])
+    func anOpeningMarkHidesNothingBeyondItsParagraphAndItsGroup(source: String) {
+        #expect(found(source) == ["5:,"])
+    }
+
+    // spectra-scenario: punct-check / A long source / opening marks without closing marks
+    @Test("The time for a long source does not grow with the square of its length", .timeLimit(.minutes(1)), arguments: [
+        "\\begin{equation}\n", "\\begin{verbatim}\n", "\\begin{x} ", "\\[ x\n", "\\url{", "\\lstinline[", "{",
+    ])
+    func theTimeForALongSourceDoesNotGrowWithTheSquareOfItsLength(unit: String) {
+        #expect(found(String(repeating: unit, count: 200_000 / unit.count) + "\n\n甲,乙").count == 1)
+    }
+
     // spectra-scenario: punct-check / Text that is skipped / text after skipped text
-    @Test(arguments: [
+    @Test("The text after what is skipped is still checked", arguments: [
         ("$a$,乙", ["1:,"]),
         ("\\(a\\),乙 \\[b\\]:丙", ["1:,", "1::"]),
         ("$$a$$,乙", ["1:,"]),
@@ -74,12 +113,13 @@ struct PunctScanTests {
         ("換行\\\\%註:解\n甲,乙", ["2:,"]),
         ("$未成對\n\n甲,乙$", ["3:,"]),
     ])
-    func `The text after what is skipped is still checked`(source: String, expected: [String]) {
+    func theTextAfterWhatIsSkippedIsStillChecked(source: String, expected: [String]) {
         #expect(found(source) == expected)
     }
 
-    @Test
-    func `Line and column refer to the source, also with CRLF`() {
+    // spectra-scenario: punct-check / A finding / a source with CRLF line ends
+    @Test("Line and column refer to the source, also with CRLF")
+    func lineAndColumnReferToTheSourceAlsoWithCRLF() {
         let issues = SourceCheck.halfwidthPunctuation(in: "第一行\r\n$a$ 例如:乙\r\n")
         #expect(issues.map(\.line) == [2])
         #expect(issues.map(\.col) == [7])
@@ -93,9 +133,45 @@ struct PunctCheckToolTests {
 
     init() throws { directory = try TemporaryDirectory() }
 
+    // Sources put together from pieces whose visible punctuation is known.
+    // spectra-scenario: punct-check / Marks that open nothing / sources put together at random
+    @Test("Every visible mark of a random source is reported on its line")
+    func everyVisibleMarkOfARandomSourceIsReportedOnItsLine() throws {
+        // Text, and whether it holds one visible comma.
+        let pieces: [(String, Bool)] = [
+            ("甲,乙", true), ("{甲,乙}", true), ("\\textbf{甲,乙}", true), ("\\verb|甲,%$|", true), ("\\lstinline{甲,{%}$}", true),
+            ("$x,甲$", false), ("$$x,甲$$", false), ("\\(x,甲\\)", false), ("\\[x,甲\\]", false), ("$\\text{甲,$x$}$", false),
+            ("\\begin{equation}x,甲\\end{equation}", false), ("甲\\,乙", false), ("\\$", false), ("\\%", false), ("\\\\", false),
+            ("{$}", false), ("{\\(}", false), ("{\\begin{equation}}", false), ("{\\end{equation}}", false),
+            ("\\mintinline{c}{%$}", false), ("\\Verb|%$|", false), ("\\url|a%$|", false), ("\\href[x]{a%$}{甲}", false),
+        ]
+        // What can only end a line, and what only a paragraph can hold.
+        let ends = ["", "", "% 甲,乙 $ \\[ { \\begin{equation}", " %"]
+        let alone = ["\\begin{equation}", "$", "$$", "\\[", "\\begin{verbatim} 沒有關上", "\\begin{comment}\n甲,乙\n\\end{comment}"]
+        let seed: UInt64 = 20_261_224
+        var random = SeededGenerator(state: seed)
+        for number in 0..<500 {
+            var lines: [String] = []
+            var expected: [String] = []
+            for _ in 0..<Int.random(in: 1...4, using: &random) {
+                for _ in 0..<Int.random(in: 1...3, using: &random) {
+                    let line = (0..<Int.random(in: 1...5, using: &random)).map { _ in pieces.randomElement(using: &random)! }
+                    lines.append(line.map(\.0).joined(separator: " ") + ends.randomElement(using: &random)!)
+                    expected += line.filter(\.1).map { _ in "L\(lines.count) ','" }
+                }
+                lines.append("")
+                lines += alone.randomElement(using: &random)!.components(separatedBy: "\n") + [""]
+            }
+            let source = lines.joined(separator: "\n")
+            let report = try punctCheck(sourcePath: directory.write(source, to: "a.tex"))
+            let marks = report.matches(of: /- (L\d+):C\d+  ('.')/).map { "\($0.1) \($0.2)" }
+            #expect(marks == expected, "seed \(seed), source \(number):\n\(source)")
+        }
+    }
+
     // spectra-scenario: punct-check / A single file / a file that is not LaTeX source
-    @Test(arguments: ["paper.docx", "notes.md", "paper"])
-    func `A single file that is not a .tex file is refused`(name: String) throws {
+    @Test("A single file that is not a .tex file is refused", arguments: ["paper.docx", "notes.md", "paper"])
+    func aSingleFileThatIsNotATexFileIsRefused(name: String) throws {
         let path = try directory.write("例如:乙", to: name)
         let report = punctCheck(sourcePath: path)
         #expect(report.hasPrefix("❌"))
@@ -104,8 +180,8 @@ struct PunctCheckToolTests {
     }
 
     // spectra-scenario: punct-check / A single file / a source that is not UTF-8
-    @Test
-    func `A .tex file that is not UTF-8 text is reported as unreadable`() throws {
+    @Test("A .tex file that is not UTF-8 text is reported as unreadable")
+    func aTexFileThatIsNotUTF8TextIsReportedAsUnreadable() throws {
         let path = try directory.write(Data([0x50, 0x4B, 0x03, 0xFF, 0xFE, 0x00]), to: "a.tex")
         let report = punctCheck(sourcePath: path)
         #expect(report.hasPrefix("❌"))
@@ -113,8 +189,8 @@ struct PunctCheckToolTests {
         #expect(!report.contains(clean))
     }
 
-    @Test(arguments: ["a.tex", "A.TEX"])
-    func `A readable .tex file is checked`(name: String) throws {
+    @Test("A readable .tex file is checked", arguments: ["a.tex", "A.TEX"])
+    func aReadableTexFileIsChecked(name: String) throws {
         let path = try directory.write("甲,乙", to: name)
         #expect(punctCheck(sourcePath: path).contains("總計 1 處（1 個檔案掃過）"))
         try directory.write("甲，乙", to: name)
@@ -122,8 +198,8 @@ struct PunctCheckToolTests {
     }
 
     // spectra-scenario: punct-check / A directory / one unreadable file
-    @Test
-    func `A directory report names the files it could not read`() throws {
+    @Test("A directory report names the files it could not read")
+    func aDirectoryReportNamesTheFilesItCouldNotRead() throws {
         try directory.write("甲，乙", to: "good.tex")
         try directory.write(Data([0xFF, 0xFE, 0x00]), to: "sub/bad.tex")
         let clear = punctCheck(sourcePath: directory.url.path)
@@ -137,9 +213,38 @@ struct PunctCheckToolTests {
         #expect(report.contains("bad.tex"))
     }
 
+    // spectra-scenario: punct-check / A directory / folders that were not entered
+    @Test("A directory report names the folders it did not enter")
+    func aDirectoryReportNamesTheFoldersItDidNotEnter() throws {
+        let files = FileManager.default
+        try directory.write("甲,乙", to: "elsewhere/a.tex")
+        try directory.write("甲，乙", to: "project/good.tex")
+        try directory.write("甲,乙", to: "project/closed/a.tex")
+        let project = directory.url.appendingPathComponent("project")
+        let closed = project.appendingPathComponent("closed").path
+        try files.createSymbolicLink(
+            at: project.appendingPathComponent("linked"), withDestinationURL: directory.url.appendingPathComponent("elsewhere"))
+        try files.setAttributes([.posixPermissions: 0], ofItemAtPath: closed)
+        defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: closed) }
+
+        let unchecked = try #require(punctCheck(sourcePath: project.path).section("沒有檢查（2 個）"))
+        #expect(unchecked.contains { $0.contains("closed（無法讀取）") })
+        #expect(unchecked.contains { $0.contains("linked（連結的資料夾，沒有進去）") })
+        #expect(!punctCheck(sourcePath: project.path).contains(clean))
+    }
+
+    // spectra-scenario: punct-check / A directory / an upper-case extension and a linked directory
+    @Test("A directory given by a link is walked, and the case of the extension does not matter")
+    func aDirectoryGivenByALinkIsWalkedAndTheCaseOfTheExtensionDoesNotMatter() throws {
+        try directory.write("甲,乙", to: "real/A.TEX")
+        let link = directory.url.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory.url.appendingPathComponent("real"))
+        #expect(punctCheck(sourcePath: link.path).contains("總計 1 處（1 個檔案掃過）"))
+    }
+
     // spectra-scenario: punct-check / A directory / no LaTeX source
-    @Test
-    func `A directory without .tex files is not reported as clean`() throws {
+    @Test("A directory without .tex files is not reported as clean")
+    func aDirectoryWithoutTexFilesIsNotReportedAsClean() throws {
         try directory.write("甲,乙", to: "notes.md")
         try directory.write("甲,乙", to: "99_archive/old.tex")
         let report = punctCheck(sourcePath: directory.url.path)
@@ -148,8 +253,8 @@ struct PunctCheckToolTests {
         #expect(report.contains("_archive"))
     }
 
-    @Test
-    func `A directory where no file could be read is not reported as clean`() throws {
+    @Test("A directory where no file could be read is not reported as clean")
+    func aDirectoryWhereNoFileCouldBeReadIsNotReportedAsClean() throws {
         try directory.write(Data([0xFF, 0xFE, 0x00]), to: "bad.tex")
         #expect(!punctCheck(sourcePath: directory.url.path).contains(clean))
     }

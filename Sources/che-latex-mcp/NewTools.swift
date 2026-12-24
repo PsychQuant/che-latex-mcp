@@ -349,8 +349,8 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
     let whitespace = PDFAnalyzer.whitespaceRatio(of: page)
     let totalChars = blocks.reduce(0) { $0 + $1.charCount }
 
-    // short first block (≤ 8 chars): a short heading, or the last line of a paragraph
-    let firstBlockShort: Bool = blocks.first.map { $0.text.trimmingCharacters(in: .whitespaces).count <= 8 } ?? false
+    // short first line (≤ 8 chars) under the running header: a short heading, or the last line of a paragraph
+    let firstLineShort = PageLayout(document: doc).shortFirstLine(page: pageNumber) != nil
 
     // empty-bottom heuristic: last block ends in upper 60% of page
     let lastBlockY: Double = blocks.last.map { Double($0.bounds.minY) } ?? Double(bounds.height)
@@ -363,7 +363,7 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
     result.append("- 留白比例：\(String(format: "%.1f", whitespace * 100))%")
     result.append("- 首 block 字數：\(blocks.first?.charCount ?? 0)")
     result.append("- 末 block 距離頁底：\(String(format: "%.1f", emptyBottomRatio * 100))% （越高代表頁底空白越多）")
-    if firstBlockShort { result.append("- ℹ️ 頁首短行（≤ 8 字，不一定是問題；標題是否留在頁底請用 detect_layout_issues）") }
+    if firstLineShort { result.append("- ℹ️ 頁首短行（≤ 8 字，不一定是問題；標題是否留在頁底請用 detect_layout_issues）") }
     if emptyBottomRatio > 0.3 { result.append("- ⚠️ 頁底大量留白（可能不必要的 \\clearpage 或 widow 推下頁）") }
     if whitespace > 0.55 { result.append("- ⚠️ 整頁留白超過 55%（疑似 \\clearpage 過度使用）") }
     return result.joined(separator: "\n")
@@ -584,23 +584,24 @@ func boxWarnings(projectPath: String, mainFile: String, severityMin: String?) ->
 // MARK: - punct_check
 
 func punctCheck(sourcePath: String) -> String {
-    let url = URL(fileURLWithPath: sourcePath)
+    // A directory given by a symbolic link is walked like any other.
+    let url = URL(fileURLWithPath: sourcePath).resolvingSymlinksInPath()
     var isDir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: sourcePath, isDirectory: &isDir) else {
         return "❌ 找不到 \(sourcePath)"
     }
-    guard isDir.boolValue || isTexFile(url) else {
+    guard isDir.boolValue || isTexFile(URL(fileURLWithPath: sourcePath)) else {
         return "❌ 沒有檢查 \(sourcePath)：punct_check 只讀 .tex 檔"
     }
 
     var files = [url]
     var archived = 0
-    var unreadable: [String] = []
+    var unchecked: [String] = []
     if isDir.boolValue {
         let found = texFiles(in: url)
         files = found.files.filter { !$0.path.contains("_archive") }
         archived = found.files.count - files.count
-        unreadable = found.unreadable
+        unchecked = found.unchecked
     }
 
     var result = ["# 標點符號檢查（半形夾在 CJK 中間）\n"]
@@ -608,7 +609,7 @@ func punctCheck(sourcePath: String) -> String {
     var checked = 0
     for file in files {
         guard let content = try? String(contentsOf: file, encoding: .utf8) else {
-            unreadable.append(file.path)
+            unchecked.append("\(file.path)（無法讀取）")
             continue
         }
         checked += 1
@@ -631,35 +632,43 @@ func punctCheck(sourcePath: String) -> String {
         result.append("\n總計 \(totalIssues) 處（\(checked) 個檔案掃過）")
     } else if checked == 0 {
         result.append("❌ 沒有掃到可以檢查的 .tex 檔" + (archived > 0 ? "（略過路徑含 _archive 的 \(archived) 個）" : ""))
-    } else if unreadable.isEmpty {
+    } else if unchecked.isEmpty {
         result.append("✅ 沒有發現半形標點 issue")
     } else {
         result.append("讀得到的 \(checked) 個檔案沒有發現半形標點 issue")
     }
-    if !unreadable.isEmpty {
-        result.append("\n## ⚠️ 沒有檢查：無法讀取（\(unreadable.count) 個）")
-        result += unreadable.map { "- \($0)" }
+    if !unchecked.isEmpty {
+        result.append("\n## ⚠️ 沒有檢查（\(unchecked.count) 個）")
+        result += unchecked.map { "- \($0)" }
     }
     return result.joined(separator: "\n")
 }
 
+private func isDirectory(_ url: URL) -> Bool {
+    (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+}
+
 private func isTexFile(_ url: URL) -> Bool { url.pathExtension.lowercased() == "tex" }
 
-/// The `.tex` files under `directory`, and the paths the walk could not read.
-private func texFiles(in directory: URL) -> (files: [URL], unreadable: [String]) {
+/// The `.tex` files under `directory`, and the paths that the walk did not enter, with the reason.
+private func texFiles(in directory: URL) -> (files: [URL], unchecked: [String]) {
     var files: [URL] = []
-    var unreadable: [String] = []
+    var unchecked: [String] = []
     let enumerator = FileManager.default.enumerator(
-        at: directory, includingPropertiesForKeys: [.isDirectoryKey],
+        at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
         errorHandler: { url, _ in
-            unreadable.append(url.path)
+            unchecked.append("\(url.path)（無法讀取）")
             return true
         })
     while let file = enumerator?.nextObject() as? URL {
-        let isDirectory = (try? file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-        if isTexFile(file) && !isDirectory { files.append(file) }
+        let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        if values?.isSymbolicLink == true, isDirectory(file.resolvingSymlinksInPath()) {
+            unchecked.append("\(file.path)（連結的資料夾，沒有進去）")
+        } else if isTexFile(file), values?.isDirectory != true {
+            files.append(file)
+        }
     }
-    return (files, unreadable)
+    return (files, unchecked)
 }
 
 // MARK: - compile_diff (git_ref)

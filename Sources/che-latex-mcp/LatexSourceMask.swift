@@ -10,17 +10,19 @@ struct LatexSourceMask {
         "math", "displaymath", "equation", "equation*", "align", "align*", "alignat", "alignat*",
         "flalign", "flalign*", "gather", "gather*", "multline", "multline*", "eqnarray", "eqnarray*",
     ]
-    /// Environments in which `\`, `%` and `$` are ordinary characters. Their content is checked as text.
+    /// Environments in which `%` and `$` are ordinary characters. Their content is checked as text.
     static let verbatimEnvironments: Set<String> = [
-        "verbatim", "verbatim*", "Verbatim", "lstlisting", "minted", "comment",
+        "verbatim", "verbatim*", "Verbatim", "Verbatim*", "BVerbatim", "LVerbatim", "spverbatim", "alltt",
+        "lstlisting", "minted", "tcblisting", "filecontents", "filecontents*",
     ]
-    static let verbatimCommands: Set<String> = ["verb", "lstinline"]
+    /// Commands whose last argument is verbatim text, with the number of ordinary arguments before it.
+    static let verbatimCommands = ["verb": 0, "Verb": 0, "spverb": 0, "lstinline": 0, "mintinline": 1, "mint": 1]
     /// Commands whose first argument is an address, where `%` and `$` are ordinary characters.
     static let addressCommands: Set<String> = ["url", "nolinkurl", "path", "href"]
 
     private enum Kind {
         case plain
-        /// `\` with the one character after it, such as `\$`, `\%`, `\\` or `\(`.
+        /// The `\` of a control symbol, such as `\$`, `\%`, `\\` or `\(`. The character after it is hidden.
         case controlSymbol
         /// An ordinary character, whatever it means elsewhere.
         case literal
@@ -29,6 +31,8 @@ struct LatexSourceMask {
 
     private let characters: [Character]
     private var kinds: [Kind]
+    /// For each `{`, the index of its `}` in the same paragraph.
+    private let closingBraces: [Int: Int]
 
     /// For each character of `characters`, whether it is left out of the check.
     static func hidden(in characters: [Character]) -> [Bool] {
@@ -41,11 +45,29 @@ struct LatexSourceMask {
     private init(_ characters: [Character]) {
         self.characters = characters
         kinds = Array(repeating: .plain, count: characters.count)
+        closingBraces = Self.closingBraces(in: characters)
+    }
+
+    private static func closingBraces(in characters: [Character]) -> [Int: Int] {
+        var result: [Int: Int] = [:]
+        var open: [Int] = []
+        var i = 0
+        while i < characters.count {
+            switch characters[i] {
+            case "\\": i += 1
+            case "{": open.append(i)
+            case "}": if let start = open.popLast() { result[start] = i }
+            default: if endsParagraph(at: i, in: characters) { open = [] }
+            }
+            i += 1
+        }
+        return result
     }
 
     // MARK: Pass 1 — what each character means
 
     private mutating func readVerbatimAndComments() {
+        var unclosed: Set<String> = []
         var i = 0
         while i < characters.count {
             switch characters[i] {
@@ -54,72 +76,75 @@ struct LatexSourceMask {
                 mark(i..<end, .hidden)
                 i = end
             case "\\":
-                i = readCommand(at: i)
+                i = readCommand(at: i, unclosed: &unclosed)
             default:
                 i += 1
             }
         }
     }
 
-    /// Reads the command at `start` and returns where to go on.
-    private mutating func readCommand(at start: Int) -> Int {
+    /// Reads the command at `start` and returns where to go on. `unclosed` holds the environments that have no
+    /// `\end` in the rest of the source.
+    private mutating func readCommand(at start: Int, unclosed: inout Set<String>) -> Int {
         guard let (name, afterName) = commandName(at: start) else {
             guard start + 1 < characters.count, !characters[start + 1].isNewline else { return start + 1 }
-            mark(start..<(start + 2), .controlSymbol)
+            kinds[start] = .controlSymbol
+            kinds[start + 1] = .hidden
             return start + 2
         }
-        if Self.verbatimCommands.contains(name), let content = inlineVerbatim(at: afterName) {
-            mark(content, .literal)
-            return content.upperBound
-        }
-        if Self.addressCommands.contains(name), let argument = address(at: afterName) {
-            mark(argument, .hidden)
-            return argument.upperBound
-        }
-        if name == "begin", let (environment, contentStart) = environmentName(at: afterName),
-           Self.verbatimEnvironments.contains(environment),
-           let end = firstIndex(of: "\\end{\(environment)}", from: contentStart) {
-            mark(contentStart..<end, .literal)
+        if let arguments = Self.verbatimCommands[name],
+           let end = verbatimEnd(from: afterName, after: arguments, options: name != "verb", delimiters: true) {
+            mark(afterName..<end, .literal)
             return end
         }
-        return afterName
-    }
-
-    /// `|text|` after `\verb`, or `[options]{text}` after `\lstinline`; on one line.
-    private func inlineVerbatim(at start: Int) -> Range<Int>? {
-        var open = start
-        if open < characters.count, characters[open] == "*" { open += 1 }
-        let lineEnd = endOfLine(from: start)
-        if open < lineEnd, characters[open] == "[",
-           let close = characters[open..<lineEnd].firstIndex(of: "]") {
-            open = close + 1
+        if Self.addressCommands.contains(name),
+           let end = verbatimEnd(from: afterName, after: 0, options: true, delimiters: name != "href") {
+            mark(afterName..<end, .hidden)
+            return end
         }
-        guard open < lineEnd, !characters[open].isWhitespace else { return nil }
-        let mark: Character = characters[open] == "{" ? "}" : characters[open]
-        guard let close = characters[(open + 1)..<lineEnd].firstIndex(of: mark) else { return nil }
-        return start..<(close + 1)
+        guard name == "begin", let (environment, contentStart) = environmentName(at: afterName) else { return afterName }
+        let isComment = environment == "comment" && startsLine(start)
+        guard isComment || Self.verbatimEnvironments.contains(environment), !unclosed.contains(environment) else {
+            return afterName
+        }
+        guard let end = firstIndex(of: "\\end{\(environment)}", from: contentStart) else {
+            unclosed.insert(environment)
+            return afterName
+        }
+        mark(contentStart..<end, isComment ? .hidden : .literal)
+        return end
     }
 
-    /// The `{…}` of an address, with the braces inside it in pairs.
-    private func address(at start: Int) -> Range<Int>? {
-        guard start < characters.count, characters[start] == "{" else { return nil }
-        var depth = 0
-        for i in start..<characters.count {
-            switch characters[i] {
-            case "{": depth += 1
-            case "}":
-                depth -= 1
-                if depth == 0 { return start..<(i + 1) }
-            default:
-                if endsParagraph(at: i) { return nil }
-            }
+    /// The index after `[options]`, `count` arguments in braces, and `{text}` or `|text|`; nil when one is missing.
+    private func verbatimEnd(from start: Int, after count: Int, options: Bool, delimiters: Bool) -> Int? {
+        var i = skippingSpaces(from: start)
+        if i < characters.count, characters[i] == "*" { i += 1 }
+        if options, let end = optionsEnd(at: i) { i = skippingSpaces(from: end) }
+        for _ in 0..<count {
+            guard let close = closingBraces[i] else { return nil }
+            i = skippingSpaces(from: close + 1)
+        }
+        if let close = closingBraces[i] { return close + 1 }
+        guard delimiters, i < characters.count, characters[i].isASCII, !characters[i].isLetter,
+              !characters[i].isNewline, characters[i] != "{" else { return nil }
+        let close = characters[(i + 1)...].firstIndex { $0 == characters[i] || $0.isNewline }
+        return close.flatMap { characters[$0].isNewline ? nil : $0 + 1 }
+    }
+
+    /// The index after the `[…]` at `start`, of at most 1000 characters. A `]` in braces does not end it.
+    private func optionsEnd(at start: Int) -> Int? {
+        guard start < characters.count, characters[start] == "[" else { return nil }
+        var i = start + 1
+        while i < min(characters.count, start + 1000), !Self.endsParagraph(at: i, in: characters) {
+            if characters[i] == "]" { return i + 1 }
+            i = (closingBraces[i] ?? i) + 1
         }
         return nil
     }
 
     // MARK: Pass 2 — mathematics
 
-    private enum Closing: Equatable {
+    private enum Closing: Hashable {
         case dollar
         case doubleDollar
         case controlSymbol(Character)
@@ -127,69 +152,78 @@ struct LatexSourceMask {
     }
 
     private mutating func hideMathematics() {
+        let ends = mathEnds()
         var i = 0
         while i < characters.count {
-            guard let (closing, contentStart) = mathOpening(at: i) else {
-                i += kinds[i] == .controlSymbol ? 2 : 1
-                continue
-            }
-            if let end = end(of: closing, from: contentStart) {
+            if let end = ends[i] {
                 mark(i..<end, .hidden)
                 i = end
             } else {
-                i = contentStart
+                i += isPlain("$", at: i) && isPlain("$", at: i + 1) ? 2 : 1
             }
         }
     }
 
-    private func mathOpening(at i: Int) -> (Closing, Int)? {
-        switch kinds[i] {
-        case .controlSymbol where characters[i + 1] == "(": return (.controlSymbol(")"), i + 2)
-        case .controlSymbol where characters[i + 1] == "[": return (.controlSymbol("]"), i + 2)
-        case .plain where characters[i] == "$":
-            return isPlain("$", at: i + 1) ? (.doubleDollar, i + 2) : (.dollar, i + 1)
-        case .plain where characters[i] == "\\":
-            guard let (name, afterName) = commandName(at: i), name == "begin",
-                  let (environment, contentStart) = environmentName(at: afterName),
-                  Self.mathEnvironments.contains(environment) else { return nil }
-            return (.environment(environment), contentStart)
-        default: return nil
-        }
-    }
-
-    /// The index after the closing mark. As in TeX, a paragraph end or the end of the surrounding group ends the
-    /// search; an environment is closed by its name, so nothing else ends that search.
-    private func end(of closing: Closing, from start: Int) -> Int? {
-        if case let .environment(name) = closing {
-            let mark = Array("\\end{\(name)}")
-            return characters.indices[start...].first {
-                kinds[$0] == .plain && characters[$0...].starts(with: mark)
-            }.map { $0 + mark.count }
-        }
-        var depth = 0
-        var i = start
-        while i < characters.count {
-            if endsParagraph(at: i) { return nil }
+    /// For each opening mark that has a closing mark, the index after the closing mark.
+    ///
+    /// As in TeX, the two stand in the same paragraph and the same group. The source is read once, from the end:
+    /// each open group keeps the nearest closing mark of each kind.
+    private func mathEnds() -> [Int: Int] {
+        var ends: [Int: Int] = [:]
+        var groups: [[Closing: Int]] = [[:]]
+        // The closing `$$` before the nearest one: in `$$$`, the last two are not free for the first.
+        var secondDouble: [Int?] = [nil]
+        for i in characters.indices.reversed() {
+            if Self.endsParagraph(at: i, in: characters) {
+                groups = [[:]]
+                secondDouble = [nil]
+                continue
+            }
+            let group = groups.count - 1
             switch kinds[i] {
-            case .hidden, .literal:
-                i += 1
+            case .hidden, .literal: break
             case .controlSymbol:
-                if depth == 0, closing == .controlSymbol(characters[i + 1]) { return i + 2 }
-                i += 2
-            case .plain:
-                if characters[i] == "$", depth == 0 {
-                    if closing == .dollar { return i + 1 }
-                    if closing == .doubleDollar, isPlain("$", at: i + 1) { return i + 2 }
-                } else if characters[i] == "{" {
-                    depth += 1
-                } else if characters[i] == "}" {
-                    depth -= 1
-                    if depth < 0 { return nil }
+                switch characters[i + 1] {
+                case "(": ends[i] = groups[group][.controlSymbol(")")].map { $0 + 2 }
+                case "[": ends[i] = groups[group][.controlSymbol("]")].map { $0 + 2 }
+                case let symbol: groups[group][.controlSymbol(symbol)] = i
                 }
-                i += 1
+            case .plain:
+                switch characters[i] {
+                case "}":
+                    groups.append([:])
+                    secondDouble.append(nil)
+                case "{":
+                    groups.removeLast()
+                    secondDouble.removeLast()
+                    if groups.isEmpty {
+                        groups = [[:]]
+                        secondDouble = [nil]
+                    }
+                case "$":
+                    if isPlain("$", at: i + 1) {
+                        let nearest = groups[group][.doubleDollar]
+                        ends[i] = (nearest == i + 1 ? secondDouble[group] : nearest).map { $0 + 2 }
+                        secondDouble[group] = nearest
+                        groups[group][.doubleDollar] = i
+                    } else {
+                        ends[i] = groups[group][.dollar].map { $0 + 1 }
+                    }
+                    groups[group][.dollar] = i
+                case "\\":
+                    guard let (name, afterName) = commandName(at: i), name == "begin" || name == "end",
+                          let (environment, afterEnvironment) = environmentName(at: afterName),
+                          Self.mathEnvironments.contains(environment) else { break }
+                    if name == "end" {
+                        groups[group][.environment(environment)] = afterEnvironment
+                    } else {
+                        ends[i] = groups[group][.environment(environment)]
+                    }
+                default: break
+                }
             }
         }
-        return nil
+        return ends
     }
 
     // MARK: Reading helpers
@@ -207,9 +241,17 @@ struct LatexSourceMask {
     }
 
     /// Whether the line after the newline at `i` is blank. A line that holds only a comment is not.
-    private func endsParagraph(at i: Int) -> Bool {
+    private static func endsParagraph(at i: Int, in characters: [Character]) -> Bool {
         guard characters[i].isNewline else { return false }
-        return characters[(i + 1)..<endOfLine(from: i + 1)].allSatisfy(\.isWhitespace)
+        return characters[(i + 1)...].first { !$0.isWhitespace || $0.isNewline }?.isNewline ?? true
+    }
+
+    private func startsLine(_ i: Int) -> Bool {
+        characters[..<i].last { !$0.isWhitespace || $0.isNewline }?.isNewline ?? true
+    }
+
+    private func skippingSpaces(from i: Int) -> Int {
+        characters[i...].firstIndex { !$0.isWhitespace || $0.isNewline } ?? characters.count
     }
 
     /// The letters after the `\` at `i`, and the index after them; nil for a control symbol.
@@ -220,9 +262,10 @@ struct LatexSourceMask {
 
     /// The name in the `{…}` at `i`, and the index after it.
     private func environmentName(at i: Int) -> (String, Int)? {
-        guard i < characters.count, characters[i] == "{",
-              let close = characters[i..<endOfLine(from: i)].firstIndex(of: "}") else { return nil }
-        return (String(characters[(i + 1)..<close]), close + 1)
+        guard i < characters.count, characters[i] == "{" else { return nil }
+        let name = characters[(i + 1)...].prefix(40).prefix { $0 != "}" && !$0.isNewline }
+        guard name.endIndex < characters.count, characters[name.endIndex] == "}" else { return nil }
+        return (String(name), name.endIndex + 1)
     }
 
     private func firstIndex(of text: String, from start: Int) -> Int? {

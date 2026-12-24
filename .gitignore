@@ -3,3 +3,6 @@
 .swiftpm/
 *.xcodeproj/
 Package.resolved
+
+# Spectra app data
+.spectra/

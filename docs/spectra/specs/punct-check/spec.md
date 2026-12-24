@@ -58,7 +58,7 @@
 
 Mathematics is what stands in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the environments `math`, `displaymath`, `equation`, `align`, `alignat`, `flalign`, `gather`, `multline` and `eqnarray`, with or without `*`. A mark, or the `\begin` of an environment, SHALL open mathematics only when its closing mark stands in the same paragraph and the same group in braces. Otherwise it SHALL NOT hide any text.
 
-`%` and `$` SHALL be ordinary characters in the last argument of `\verb`, `\Verb`, `\spverb`, `\lstinline`, `\mintinline` and `\mint`, in the first argument of `\url`, `\nolinkurl`, `\path` and `\href`, and in the environments `verbatim`, `Verbatim` and `filecontents`, with or without `*`, `BVerbatim`, `LVerbatim`, `spverbatim`, `alltt`, `lstlisting`, `minted` and `tcblisting`. The address of `\url`, `\nolinkurl` and `\path` stands in braces or between two `|`, that of `\href` in braces. A command of one of these names that is followed by anything else, such as the `\path` of a TikZ drawing, has no address. These lists are closed: commands and environments that a document defines itself are read as ordinary LaTeX.
+`%` and `$` SHALL be ordinary characters in the last argument of `\verb`, `\Verb`, `\spverb`, `\lstinline`, `\mintinline` and `\mint`, in the first argument of `\url`, `\nolinkurl`, `\path` and `\href`, and in the environments `verbatim`, `Verbatim` and `filecontents`, with or without `*`, `BVerbatim`, `LVerbatim`, `spverbatim`, `alltt`, `lstlisting`, `minted` and `tcblisting`. The address of `\url`, `\nolinkurl` and `\path` stands in braces or between two `|`, that of `\href` in braces. A command of one of these names that is followed by anything else, such as the `\path` of a TikZ drawing, has no address. The `comment` environment begins where `\begin{comment}` is the first thing on its line; within a line, as in the definition of a macro, it hides nothing. These lists are closed: commands and environments that a document defines itself are read as ordinary LaTeX.
 
 #### Scenario: Marks that open nothing
 - **WHEN** a line holds an escaped or unpaired mark
@@ -78,6 +78,11 @@ Mathematics is what stands in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the e
 - **GIVEN** 500 sources put together at random from text with one comma, skipped text, unpaired marks in groups or paragraphs of their own, and comments
 - **WHEN** `punct_check` is called with each source
 - **THEN** it reports one comma for each piece of text that holds one, on the line of the piece, and nothing else
+
+##### Example: a comment environment in the definition of a macro
+- **GIVEN** a line that defines a macro as `\begin{comment}`, a line `甲,乙`, and a `comment` environment below it
+- **WHEN** the source is scanned
+- **THEN** the comma on line 2 is reported
 
 #### Scenario: Text that is skipped
 - **WHEN** punctuation stands in mathematics, in a comment or in a URL

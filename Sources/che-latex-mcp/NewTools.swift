@@ -71,7 +71,7 @@ let previewRangeTool = Tool(
 
 let getPageMetricsTool = Tool(
     name: "get_page_metrics",
-    description: "回傳指定頁面的 layout 數據：尺寸、留白比例、字數、block 數、是否有 widow/orphan 風險",
+    description: "回傳指定頁面的 layout 數據：尺寸、留白比例、字數、block 數、頁首短行",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -111,7 +111,7 @@ let findOverlapsTool = Tool(
 
 let detectLayoutIssuesTool = Tool(
     name: "detect_layout_issues",
-    description: "綜合偵測 widow heading / orphan label / empty page / overlap / 字體 ghost 等視覺 bug",
+    description: "綜合偵測留在頁底的標題（widow heading）、頁首短行、整頁留白、頁尾留白、block 重疊。標題以字級與粗體判斷，判斷不了的頁面另外列出原因；雙欄版面只看整頁最下面一行",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -349,7 +349,7 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
     let whitespace = PDFAnalyzer.whitespaceRatio(of: page)
     let totalChars = blocks.reduce(0) { $0 + $1.charCount }
 
-    // widow heading heuristic: first block on page is very short (≤ 8 chars), implies a stray heading
+    // short first block (≤ 8 chars): a short heading, or the last line of a paragraph
     let firstBlockShort: Bool = blocks.first.map { $0.text.trimmingCharacters(in: .whitespaces).count <= 8 } ?? false
 
     // empty-bottom heuristic: last block ends in upper 60% of page
@@ -363,7 +363,7 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
     result.append("- 留白比例：\(String(format: "%.1f", whitespace * 100))%")
     result.append("- 首 block 字數：\(blocks.first?.charCount ?? 0)")
     result.append("- 末 block 距離頁底：\(String(format: "%.1f", emptyBottomRatio * 100))% （越高代表頁底空白越多）")
-    if firstBlockShort { result.append("- ⚠️ 首 block 很短（疑似 widow heading）") }
+    if firstBlockShort { result.append("- ℹ️ 頁首短行（≤ 8 字，不一定是問題；標題是否留在頁底請用 detect_layout_issues）") }
     if emptyBottomRatio > 0.3 { result.append("- ⚠️ 頁底大量留白（可能不必要的 \\clearpage 或 widow 推下頁）") }
     if whitespace > 0.55 { result.append("- ⚠️ 整頁留白超過 55%（疑似 \\clearpage 過度使用）") }
     return result.joined(separator: "\n")
@@ -439,7 +439,10 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
         pages = Array(1...doc.pageCount)
     }
     var result = ["# 排版 issue 報告\n"]
-    var widowHeadings: [Int] = []
+    let layout = PageLayout(document: doc)
+    var widowHeadings: [(Int, String)] = []
+    var undecidedBottoms: [(Int, String?, String)] = []
+    var shortFirstLines: [(Int, String)] = []
     var emptyPages: [(Int, Double)] = []
     var bottomGaps: [(Int, Double)] = []
     var overlapPages: [(Int, Int)] = []
@@ -461,13 +464,15 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
             }
         }
 
-        // widow heading：頁首第一 block 很短（≤ 8 字），且後面跟著大空白
-        if let first = blocks.first {
-            let charCount = first.text.trimmingCharacters(in: .whitespacesAndNewlines).count
-            if charCount <= 8 && p < pages.count {
-                widowHeadings.append(p)
-            }
+        // widow heading：頁尾以上的最後一行是標題，內文在下一頁
+        switch layout.bottom(page: p) {
+        case .fine: break
+        case let .widowHeading(text): widowHeadings.append((p, text))
+        case let .undecided(text, reason): undecidedBottoms.append((p, text, reason))
         }
+
+        // 頁首短行：頁首以下的第一行 ≤ 8 字
+        if let text = layout.shortFirstLine(page: p) { shortFirstLines.append((p, text)) }
 
         // 同頁 block 重疊
         let overlaps = PDFAnalyzer.findOverlappingBlocks(on: page, threshold: 4.0)
@@ -477,11 +482,13 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
     }
 
     if widowHeadings.isEmpty && emptyPages.isEmpty && bottomGaps.isEmpty && overlapPages.isEmpty {
-        result.append("✅ 沒有發現明顯排版 issue")
+        result.append(undecidedBottoms.isEmpty ? "✅ 沒有發現明顯排版 issue" : "✅ 判斷得了的部分沒有發現明顯排版 issue")
     }
     if !widowHeadings.isEmpty {
-        result.append("## ⚠️ 疑似 widow heading（首 block ≤ 8 字）")
-        result.append("頁面：\(widowHeadings.map(String.init).joined(separator: ", "))")
+        result.append("## ⚠️ widow heading（標題留在頁底，下面沒有內文）")
+        for (p, text) in widowHeadings {
+            result.append("- p.\(p): 「\(text.prefix(40))」")
+        }
     }
     if !emptyPages.isEmpty {
         result.append("\n## ⚠️ 整頁留白 > 55%（可能過度 \\clearpage）")
@@ -499,6 +506,18 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
         result.append("\n## ⚠️ block 重疊（字疊／box 重疊）")
         for (p, n) in overlapPages {
             result.append("- p.\(p): \(n) 對重疊")
+        }
+    }
+    if !undecidedBottoms.isEmpty {
+        result.append("\n## ℹ️ 無法判斷頁底是不是標題（請看 PDF）")
+        for (p, text, reason) in undecidedBottoms {
+            result.append("- p.\(p): \(text.map { "「\($0.prefix(40))」" } ?? "")\(reason)")
+        }
+    }
+    if !shortFirstLines.isEmpty {
+        result.append("\n## ℹ️ 頁首短行（≤ 8 字，可能是短標題或段落的最後一行，不一定是問題）")
+        for (p, text) in shortFirstLines {
+            result.append("- p.\(p): 「\(text)」")
         }
     }
     return result.joined(separator: "\n")

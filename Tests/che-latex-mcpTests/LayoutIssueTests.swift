@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+@testable import che_latex_mcp
+
+struct LayoutIssueTests {
+    let directory: TemporaryDirectory
+    private let widow = "widow heading"
+    private let undecided = "無法判斷"
+    private let shortTop = "頁首短行"
+
+    init() throws { directory = try TemporaryDirectory() }
+
+    private func report(_ pages: [TestPDF.Page], range: String? = nil) throws -> String {
+        let path = try directory.write(TestPDF.data(pages), to: "test.pdf")
+        return detectLayoutIssues(pdfPath: path, pageRange: range)
+    }
+
+    /// The page numbers a section lists, in order.
+    private func pages(_ title: String, in report: String) -> [Int] {
+        (report.section(title) ?? []).compactMap { line in
+            line.firstMatch(of: /^- p\.(\d+)/).flatMap { Int($0.1) }
+        }
+    }
+
+    private func numbered(_ items: [TestPDF.Item], _ number: Int) -> TestPDF.Page {
+        .init(items: items + [.text("\(number)", y: 40, x: 295)])
+    }
+
+    /// `count` pages of body text with page numbers; `heading` pages end with a larger line.
+    private func document(_ count: Int, headingAt headings: Set<Int>) -> [TestPDF.Page] {
+        (1...count).map { number in
+            let heading: [TestPDF.Item] = headings.contains(number)
+                ? [.text("3.\(number * 3) Made up heading", y: 80, size: 14, font: .bold)] : []
+            return numbered(TestPDF.body(20) + heading, number)
+        }
+    }
+
+    @Test
+    func `A heading left at the bottom of a page is reported there`() throws {
+        let report = try report(document(4, headingAt: [2]))
+        #expect(pages(widow, in: report) == [2])
+        #expect(report.section(widow)?.first?.contains("3.6 Made up heading") == true)
+        #expect(report.section(undecided) == nil)
+        #expect(!report.contains("✅"))
+    }
+
+    @Test(arguments: [("5-7", [6, 7]), ("6", [6]), ("1-5", []), ("3,7", [7])])
+    func `A page range that does not start at page 1 is checked in full`(range: String, expected: [Int]) throws {
+        let report = try report(document(8, headingAt: [6, 7]), range: range)
+        #expect(pages(widow, in: report) == expected)
+    }
+
+    @Test
+    func `A page range gives the same answer as the whole of a long document`() throws {
+        let document = document(60, headingAt: [31])
+        let whole = try report(document)
+        let part = try report(document, range: "30-32")
+        #expect(whole.section(widow) == ["- p.31: 「3.93 Made up heading」"])
+        #expect(part.section(widow) == whole.section(widow))
+    }
+
+    @Test(arguments: [nil, "4", "3-4"])
+    func `The last page of the document is checked`(range: String?) throws {
+        #expect(try pages(widow, in: report(document(4, headingAt: [4]), range: range)) == [4])
+    }
+
+    @Test
+    func `A bold line of body size is a heading`() throws {
+        let page = numbered(TestPDF.body(20) + [.text("1.2.3 Made up heading", y: 80, font: .bold)], 1)
+        #expect(try pages(widow, in: report([page, numbered(TestPDF.body(20), 2)])) == [1])
+    }
+
+    @Test
+    func `A heading over two lines is reported once`() throws {
+        let heading: [TestPDF.Item] = [
+            .text("2 A made up heading that is long enough to need", y: 98, size: 14, font: .bold),
+            .text("a second line", y: 80, size: 14, font: .bold),
+        ]
+        let report = try report([numbered(TestPDF.body(20) + heading, 1), numbered(TestPDF.body(20), 2)])
+        #expect(pages(widow, in: report) == [1])
+    }
+
+    @Test
+    func `Running headers and footers are not the first or the last line`() throws {
+        let running: [TestPDF.Item] = [
+            .text("Notes", y: 800), .text("Draft of a made up document, page x", y: 40, size: 14, font: .bold),
+            .box(x: 72, y: 54, width: 450, height: 0.5), .box(x: 72, y: 792, width: 450, height: 0.5),
+        ]
+        let heading: [TestPDF.Item] = [.text("2 Made up heading", y: 80, size: 14, font: .bold)]
+        let report = try report([
+            .init(items: running + TestPDF.body(20)),
+            .init(items: running + TestPDF.body(20) + heading),
+            .init(items: running + TestPDF.body(20)),
+        ])
+        #expect(pages(widow, in: report) == [2])
+        #expect(report.section(shortTop) == nil)
+        #expect(report.section(undecided) == nil)
+    }
+
+    @Test
+    func `A page with little body text above the heading is checked`() throws {
+        let page = numbered([
+            .text("the short end of a paragraph.", y: 700), .text("2 A made up heading, wider than that", y: 80, size: 14, font: .bold),
+        ], 1)
+        #expect(try pages(widow, in: report([page, numbered(TestPDF.body(20), 2)])) == [1])
+    }
+
+    @Test
+    func `A page repeated on the next page is content, not a running header`() throws {
+        // As in slides that show one more item at a time.
+        let slide: [TestPDF.Item] = (0..<12).map {
+            .text("Made up line \(["a", "b", "c", "d"][$0 % 4]) that is the same on every page of the document", y: 700 - Double($0) * 14)
+        } + [.text("2 Made up heading", y: 80, size: 14, font: .bold)]
+        #expect(try pages(widow, in: report([numbered(slide, 1), numbered(slide, 2)])) == [1, 2])
+    }
+
+    @Test
+    func `A short line at the top of a page is not a widow heading`() throws {
+        let report = try report([
+            numbered(TestPDF.body(40), 1),
+            numbered([.text("2 Notes", y: 720, size: 14, font: .bold)] + TestPDF.body(40), 2),
+            numbered([.text("so.", y: 720)] + TestPDF.body(40), 3),
+        ])
+        #expect(report.section(widow) == nil)
+        #expect(pages(shortTop, in: report) == [2, 3])
+        #expect(report.section(shortTop)?.first?.contains("2 Notes") == true)
+    }
+
+    @Test
+    func `Pieces at the same height are one line`() throws {
+        // A raised symbol above the first line, and a section number set apart from its title.
+        let page = numbered([.text("n", y: 706, size: 6, x: 300), .text("Z", y: 690, size: 30, x: 300)]
+            + TestPDF.body(20) + [
+                .text("2.1", y: 80, size: 14, font: .bold), .text("Made up heading", y: 80, size: 14, font: .bold, x: 200),
+            ], 1)
+        let report = try report([page, numbered(TestPDF.body(20), 2)])
+        #expect(report.section(shortTop) == nil)
+        #expect(report.section(widow) == ["- p.1: 「2.1 Made up heading」"])
+    }
+
+    @Test(arguments: [
+        TestPDF.Item.text("the short end of a paragraph.", y: 80),
+        .text("an end without a full stop", y: 80),
+        .text("Note: a bold sentence at the end of a paragraph.", y: 80, font: .bold),
+        .text("a caption in small type", y: 80, size: 8, font: .bold),
+    ])
+    func `A last line that is not a heading is not reported`(last: TestPDF.Item) throws {
+        let report = try report([numbered(TestPDF.body(20) + [last], 1), numbered(TestPDF.body(20), 2)])
+        #expect(report.section(widow) == nil)
+        #expect(report.section(undecided) == nil)
+    }
+
+    @Test
+    func `A heading followed by text on the same page is not reported`() throws {
+        let page = numbered(
+            TestPDF.body(20) + [.text("2 Made up heading", y: 120, size: 14, font: .bold)]
+                + TestPDF.body(2, from: 100), 1)
+        #expect(try report([page, numbered(TestPDF.body(20), 2)]).section(widow) == nil)
+    }
+
+    static let undecidedCases: [(TestPDF.Page, String)] = {
+        let heading = TestPDF.Item.text("2 Made up heading", y: 300, size: 14, font: .bold)
+        return [
+            (.init(items: TestPDF.body(20) + [heading, .box(x: 100, y: 100, width: 300, height: 150)]), "圖形"),
+            (.init(items: TestPDF.body(20) + [heading, .text("1 A made up note in small type", y: 80, size: 8)]), "小字"),
+            (.init(items: TestPDF.body(20) + [.text("1.2.3 Made up heading", y: 300, font: .missing)]), "粗細"),
+            (.init(items: TestPDF.body(20) + [.text(TestPDF.bodyLine, y: 300, font: .bold)]), "排滿整行"),
+            (.init(items: [.text("Part One", y: 500, size: 24, font: .bold)]), "沒有內文"),
+            (.init(items: TestPDF.body(20) + [heading], rotation: 90), "旋轉"),
+            (.init(items: [.box(x: 100, y: 100, width: 300, height: 500)]), "文字"),
+        ]
+    }()
+
+    @Test(arguments: undecidedCases)
+    func `A page that cannot be decided is listed with the reason`(page: TestPDF.Page, reason: String) throws {
+        let report = try report([page, .init(items: TestPDF.body(40)), .init(items: TestPDF.body(40))])
+        #expect(report.section(widow) == nil)
+        #expect(pages(undecided, in: report) == [1])
+        #expect(report.section(undecided)?.first?.contains(reason) == true)
+        #expect(!report.contains("✅ 沒有發現明顯排版 issue"))
+    }
+
+    @Test
+    func `Body text in a font whose weight is unknown is not listed`() throws {
+        let body: [TestPDF.Item] = (0..<20).map { .text(TestPDF.bodyLine, y: 700 - Double($0) * 14, font: .missing) }
+        let end = TestPDF.Item.text("the short end of a paragraph.", y: 80, font: .missing)
+        let report = try report([.init(items: body), .init(items: body + [end]), .init(items: body)])
+        #expect(report.section(widow) == nil)
+        #expect(report.section(undecided) == nil)
+    }
+
+    @Test
+    func `Page metrics do not call a short first line a widow heading`() throws {
+        let path = try directory.write(
+            TestPDF.data([.init(items: [.text("2 Notes", y: 720)] + TestPDF.body(20))]), to: "test.pdf")
+        let metrics = getPageMetrics(pdfPath: path, pageNumber: 1)
+        #expect(!metrics.contains("widow heading"))
+        #expect(metrics.contains(shortTop))
+    }
+}

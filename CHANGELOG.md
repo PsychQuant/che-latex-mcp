@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 跳過 `\(…\)`、`\[…\]`、`$$…$$`、`equation` 類環境、行尾 `%` 註解，以及 `\url`、`\href` 等命令的網址。
   - CRLF 檔案的行號不再多算一倍。
 
+- `detect_layout_issues` 的 widow heading 改看頁底（#2）：
+  - 扣掉頁首、頁尾與頁碼之後，最後一行是標題（字級比內文大，或整行粗體）就報，並印出標題。
+  - 判斷不了的頁面另列「無法判斷」並寫原因，不當成沒有問題。
+  - 原本的「首 block ≤ 8 字」改列為「頁首短行」，不再叫 widow heading；`get_page_metrics` 的提示一併改名。
+  - `page_range` 不從第 1 頁開始時，以及文件的最後一頁，都會檢查。
+
 ### Internal
 
 - 新增 test target，用 `swift test` 執行；測試用的 .tex 與 PDF 都由測試自己產生。

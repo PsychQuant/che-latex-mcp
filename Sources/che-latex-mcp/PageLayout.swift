@@ -1,0 +1,356 @@
+import AppKit
+import Foundation
+import PDFKit
+
+/// One line of a page: everything PDFKit gives at the same height.
+struct PageRow {
+    enum Weight { case regular, bold, unknown }
+
+    let text: String
+    let bounds: CGRect
+    /// The font size of most of its characters.
+    let size: Double
+    let weight: Weight
+}
+
+/// Reads the rows of a page with their font size and weight.
+enum PageRowReader {
+    /// The rows from the top of the page to the bottom.
+    static func rows(of page: PDFPage) -> [PageRow] {
+        guard let text = page.attributedString,
+              let selection = page.selection(for: page.bounds(for: .mediaBox)) else { return [] }
+        let fonts = PageFonts(page: page, text: text)
+        let pieces = selection.selectionsByLine().compactMap { line -> Piece? in
+            let string = (line.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !string.isEmpty else { return nil }
+            let ranges = (0..<line.numberOfTextRanges(on: page)).map { line.range(at: $0, on: page) }
+            return Piece(text: string, bounds: line.bounds(for: page), characters: ranges.flatMap {
+                fonts.characters(in: $0)
+            })
+        }
+        return grouped(pieces).map(row).sorted { $0.bounds.midY > $1.bounds.midY }
+    }
+
+    private struct Piece {
+        let text: String
+        let bounds: CGRect
+        let characters: [StyledCharacter]
+    }
+
+    fileprivate struct StyledCharacter {
+        let isLetter: Bool
+        let size: Double
+        let weight: PageRow.Weight
+    }
+
+    /// Pieces at the same height belong to one row: a section number and its title, or the parts of a formula.
+    private static func grouped(_ pieces: [Piece]) -> [[Piece]] {
+        pieces.reduce([[Piece]]()) { rows, piece in
+            let joins = rows.map { row in row.contains { shareHeight($0.bounds, piece.bounds) } }
+            let joined = zip(rows, joins).filter(\.1).flatMap(\.0)
+            return zip(rows, joins).filter { !$0.1 }.map(\.0) + [joined + [piece]]
+        }
+    }
+
+    private static func shareHeight(_ a: CGRect, _ b: CGRect) -> Bool {
+        let overlap = min(a.maxY, b.maxY) - max(a.minY, b.minY)
+        return overlap > 0.6 * min(a.height, b.height)
+    }
+
+    private static func row(_ pieces: [Piece]) -> PageRow {
+        let pieces = pieces.sorted { $0.bounds.minX < $1.bounds.minX }
+        let characters = pieces.flatMap(\.characters)
+        let letters = characters.filter(\.isLetter)
+        return PageRow(
+            text: pieces.map(\.text).joined(separator: " "),
+            bounds: pieces.dropFirst().reduce(pieces[0].bounds) { $0.union($1.bounds) },
+            size: mostCommon(characters.map(\.size)) ?? 0,
+            weight: weight(of: letters.isEmpty ? characters : letters))
+    }
+
+    /// A row is bold when no letter in it is known to be regular and at least half of them are known to be bold.
+    private static func weight(of characters: [StyledCharacter]) -> PageRow.Weight {
+        let bold = characters.count { $0.weight == .bold }
+        let unknown = characters.count { $0.weight == .unknown }
+        if bold > 0, bold + unknown == characters.count, bold >= unknown { return .bold }
+        return unknown * 2 >= characters.count ? .unknown : .regular
+    }
+
+    static func mostCommon(_ values: [Double]) -> Double? {
+        Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +)
+            .max { ($0.value, $0.key) < ($1.value, $1.key) }?.key
+    }
+}
+
+/// The fonts of one page. PDFKit replaces a font it cannot find by another one: the size is kept, the weight is lost.
+private struct PageFonts {
+    private let text: NSAttributedString
+    private let string: NSString
+    /// The fonts the PDF names on this page, without the subset prefix (`ABCDEF+`).
+    private let named: Set<String>
+    /// Whether the page uses a bold font that PDFKit replaced, so that a replaced character may be bold.
+    private let hasLostBold: Bool
+
+    init(page: PDFPage, text: NSAttributedString) {
+        self.text = text
+        string = text.string as NSString
+        named = Self.baseFonts(of: page.pageRef)
+        var found: Set<String> = []
+        text.enumerateAttribute(.font, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+            if let font = value as? NSFont { found.insert(font.fontName) }
+        }
+        hasLostBold = named.subtracting(found).contains(where: Self.isBoldName)
+    }
+
+    func characters(in range: NSRange) -> [PageRowReader.StyledCharacter] {
+        var result: [PageRowReader.StyledCharacter] = []
+        text.enumerateAttribute(.font, in: range) { value, run, _ in
+            guard let font = value as? NSFont else { return }
+            let size = (Double(font.pointSize) * 10).rounded() / 10
+            let weight = weight(of: font)
+            for character in string.substring(with: run) where !character.isWhitespace {
+                result.append(.init(isLetter: character.isLetter, size: size, weight: weight))
+            }
+        }
+        return result
+    }
+
+    private func weight(of font: NSFont) -> PageRow.Weight {
+        if font.fontDescriptor.symbolicTraits.contains(.bold) || Self.isBoldName(font.fontName) { return .bold }
+        // Helvetica is the replacement PDFKit uses, so it can stand for the lost font even when the page also names it.
+        let mayBeReplacement = font.fontName == "Helvetica" || !named.contains(font.fontName)
+        return hasLostBold && mayBeReplacement ? .unknown : .regular
+    }
+
+    /// Names such as `LMRoman10-Bold`, `NotoSerifCJKtc-Black`, `CMBX12` and `SFBX1000`.
+    private static func isBoldName(_ name: String) -> Bool {
+        let name = name.lowercased()
+        return ["bold", "black", "heavy", "demi", "cmbx", "cmssbx", "sfbx", "ecbx"].contains { name.contains($0) }
+    }
+
+    private static func baseFonts(of page: CGPDFPage?) -> Set<String> {
+        // Resources can be inherited from a parent node of the page tree.
+        var node = page?.dictionary
+        var fonts: CGPDFDictionaryRef?
+        while let current = node, fonts == nil {
+            var resources: CGPDFDictionaryRef?
+            if CGPDFDictionaryGetDictionary(current, "Resources", &resources), let resources {
+                CGPDFDictionaryGetDictionary(resources, "Font", &fonts)
+                break
+            }
+            var parent: CGPDFDictionaryRef?
+            node = CGPDFDictionaryGetDictionary(current, "Parent", &parent) ? parent : nil
+        }
+        guard let fonts else { return [] }
+        var names: Set<String> = []
+        CGPDFDictionaryApplyBlock(fonts, { _, object, _ in
+            var font: CGPDFDictionaryRef?
+            var name: UnsafePointer<CChar>?
+            if CGPDFObjectGetValue(object, .dictionary, &font), let font,
+               CGPDFDictionaryGetName(font, "BaseFont", &name), let name {
+                let full = String(cString: name)
+                names.insert(full.firstMatch(of: /^[A-Z]{6}\+(.+)$/).map { String($0.1) } ?? full)
+            }
+            return true
+        }, nil)
+        return names
+    }
+}
+
+/// What the body text of a document looks like.
+private struct BodyText {
+    let size: Double
+    let isBold: Bool
+    /// The width of a full line.
+    let lineWidth: Double
+
+    init(rows: [PageRow]) {
+        size = PageRowReader.mostCommon(rows.flatMap { Array(repeating: $0.size, count: $0.text.count) }) ?? 0
+        let lines = rows.filter { [size] in $0.size == size }
+        isBold = lines.count { $0.weight == .bold } * 2 > lines.count
+        // Most lines are full; a few, such as tables, can be wider.
+        let widths = lines.map { Double($0.bounds.width) }.sorted()
+        lineWidth = widths.isEmpty ? 0 : widths[widths.count * 9 / 10]
+    }
+}
+
+/// Finds headings that are the last thing on a page, and short first lines.
+final class PageLayout {
+    enum Bottom: Equatable {
+        case fine
+        case widowHeading(String)
+        case undecided(text: String?, reason: String)
+    }
+
+    private let document: PDFDocument
+    private var rowsByPage: [Int: [PageRow]] = [:]
+    private lazy var body = BodyText(rows: samplePages.flatMap(allRows(ofPage:)))
+
+    init(document: PDFDocument) {
+        self.document = document
+    }
+
+    /// The pages that show what body text looks like: up to 24, spread evenly. They do not depend on the pages that
+    /// are checked, so a page gets the same answer in any page range.
+    private var samplePages: [Int] {
+        let count = min(24, document.pageCount)
+        return (0..<count).map { $0 * document.pageCount / count }
+    }
+
+    private func allRows(ofPage index: Int) -> [PageRow] {
+        if let rows = rowsByPage[index] { return rows }
+        let rows = document.page(at: index).map(PageRowReader.rows) ?? []
+        rowsByPage[index] = rows
+        return rows
+    }
+
+    /// The first line under the running header, when it has at most `limit` characters.
+    func shortFirstLine(page number: Int, limit: Int = 8) -> String? {
+        content(ofPage: number - 1).rows.first.map(\.text).flatMap { $0.count <= limit ? $0 : nil }
+    }
+
+    /// Whether the last line above the running footer is a heading.
+    func bottom(page number: Int) -> Bottom {
+        let index = number - 1
+        guard let page = document.page(at: index) else { return .fine }
+        guard page.rotation % 360 == 0 else { return .undecided(text: nil, reason: "頁面旋轉過") }
+        let (rows, footerTop) = content(ofPage: index)
+        guard !allRows(ofPage: index).isEmpty else {
+            let bounds = page.bounds(for: .mediaBox)
+            return PageInk.hasInk(page, from: bounds.minY, to: bounds.maxY)
+                ? .undecided(text: nil, reason: "這一頁沒有可讀的文字") : .fine
+        }
+
+        // A few lines of small type at the bottom are notes or a caption; a longer run is text in its own right.
+        let small = rows.reversed().prefix { $0.size < 0.93 * body.size }.count
+        let above = small <= 4 ? Array(rows.dropLast(small)) : rows
+        guard let last = above.last, !endsSentence(last.text), last.size >= 0.93 * body.size else { return .fine }
+        guard isProminent(last) else {
+            let isShort = last.bounds.width < 0.9 * body.lineWidth
+            return last.weight == .unknown && isShort && small == 0
+                ? .undecided(text: last.text, reason: "字型不在這台機器上，看不出粗細") : .fine
+        }
+
+        guard above.contains(where: { !isProminent($0) && $0.size >= 0.93 * body.size }) else {
+            return .undecided(text: last.text, reason: "這一頁沒有內文可以比較")
+        }
+        if last.bounds.width > 0.95 * body.lineWidth {
+            return .undecided(text: last.text, reason: "這一行排滿整行，可能是大字或粗體段落的一部分")
+        }
+        if small > 0 {
+            return .undecided(text: last.text, reason: "下面只有小字，可能是註腳，也可能是圖表說明")
+        }
+        if PageInk.hasInk(page, from: footerTop, to: last.bounds.minY - 3) {
+            return .undecided(text: last.text, reason: "下面還有圖形或底色")
+        }
+        return .widowHeading(last.text)
+    }
+
+    // MARK: Headings
+
+    /// Larger than the body text, or bold in a document whose body text is not.
+    private func isProminent(_ row: PageRow) -> Bool {
+        row.size >= 1.07 * body.size || (row.weight == .bold && !body.isBold && row.size >= 0.93 * body.size)
+    }
+
+    private func endsSentence(_ text: String) -> Bool {
+        text.last.map { "。．.，,、；;：:".contains($0) } ?? false
+    }
+
+    // MARK: Running headers and footers
+
+    /// The rows of a page without its running header and footer, and the height at which the footer begins.
+    private func content(ofPage index: Int) -> (rows: [PageRow], footerTop: CGFloat) {
+        let all = allRows(ofPage: index)
+        let rest = Array(all.dropFirst(runningCount(all, page: index)))
+        let footer = runningCount(rest.reversed(), page: index)
+        let bottom = document.page(at: index)?.bounds(for: .mediaBox).minY ?? 0
+        return (Array(rest.dropLast(footer)), footer > 0 ? rest[rest.count - footer].bounds.maxY + 1 : bottom)
+    }
+
+    /// How many of `rows`, from the first, are running lines. At most one of them is a bare page number.
+    /// More than four repeated lines are content, as on slides that show one more item at a time.
+    private func runningCount(_ rows: [PageRow], page: Int) -> Int {
+        var numbers = 0
+        let count = rows.prefix { row in
+            if isRepeated(row, page: page) || standsWhereLinesRepeat(row, page: page) { return true }
+            numbers += 1
+            return numbers == 1 && Self.isPageNumber(row.text)
+        }.count
+        return count <= 4 ? count : (Self.isPageNumber(rows[0].text) ? 1 : 0)
+    }
+
+    /// Two pages on each side: headers of left and right pages can differ.
+    private func neighbours(of page: Int) -> [Int] {
+        (page - 2...page + 2).filter { $0 != page && (0..<document.pageCount).contains($0) }
+    }
+
+    /// Whether a page nearby has the same line at the same height, with numbers that are equal or count the pages.
+    private func isRepeated(_ row: PageRow, page: Int) -> Bool {
+        neighbours(of: page).contains { other in
+            allRows(ofPage: other).contains {
+                Self.sameHeight($0, row) && Self.isSame(row.text, $0.text, pagesApart: other - page)
+            }
+        }
+    }
+
+    /// A header that names the section changes from page to page, but stands where other pages repeat theirs.
+    private func standsWhereLinesRepeat(_ row: PageRow, page: Int) -> Bool {
+        neighbours(of: page).contains { other in
+            [allRows(ofPage: other).first, allRows(ofPage: other).last].compactMap { $0 }.contains {
+                Self.sameHeight($0, row) && isRepeated($0, page: other)
+            }
+        }
+    }
+
+    private static func sameHeight(_ a: PageRow, _ b: PageRow) -> Bool {
+        abs(a.bounds.midY - b.bounds.midY) <= 2
+    }
+
+    static func isSame(_ text: String, _ other: String, pagesApart: Int) -> Bool {
+        let number = /\d+/
+        guard text.replacing(number, with: "#") == other.replacing(number, with: "#") else { return false }
+        return zip(text.matches(of: number), other.matches(of: number)).allSatisfy { a, b in
+            guard let a = Int(a.output), let b = Int(b.output) else { return a.output == b.output }
+            return a == b || b - a == pagesApart
+        }
+    }
+
+    /// `12`, `- 12 -`, `xii`, `12 / 30`, `第 12 頁`, `第 12 頁，共 30 頁`, `Page 12 of 30`.
+    static func isPageNumber(_ text: String) -> Bool {
+        let roman = /m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})/
+        let core = text.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "-–—· ").union(.whitespaces))
+        guard !core.isEmpty else { return false }
+        return core.wholeMatch(of: roman) != nil
+            || core.wholeMatch(of: /(page\s*)?\d{1,4}(\s*(\/|of)\s*\d{1,4})?/) != nil
+            || core.wholeMatch(of: /第\s*\d{1,4}\s*頁([，,\s]*共\s*\d{1,4}\s*頁)?/) != nil
+    }
+}
+
+enum PageInk {
+    /// Whether something other than a thin rule is drawn between two heights of a page.
+    static func hasInk(_ page: PDFPage, from low: CGFloat, to high: CGFloat) -> Bool {
+        let bounds = page.bounds(for: .mediaBox)
+        let width = Int(bounds.width), height = Int(bounds.height)
+        guard high > low, width > 0, height > 0, let image = PDFHelper.renderPage(page, scale: 1) else { return false }
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return true }
+
+        let top = max(0, Int((bounds.maxY - high).rounded(.up)))
+        let bottom = min(height, Int((bounds.maxY - low).rounded(.down)))
+        var thickness = 0
+        for line in top..<max(top, bottom) {
+            let hasInk = pixels[(line * width)..<((line + 1) * width)].contains { $0 < 250 }
+            thickness = hasInk ? thickness + 1 : 0
+            if thickness > 2 { return true }
+        }
+        return false
+    }
+}

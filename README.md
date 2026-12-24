@@ -37,11 +37,13 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 
 | Tool | 功能 |
 |------|------|
-| `get_page_metrics` | 單頁的 layout 數據：尺寸、留白比例、block 數、widow 風險 |
+| `get_page_metrics` | 單頁的 layout 數據：尺寸、留白比例、block 數、頁首短行 |
 | `extract_blocks` | 抽取頁面所有 text block（bbox + text + char count） |
 | `find_overlaps` | 偵測 block bbox 重疊（字疊／box 重疊 bug） |
-| `detect_layout_issues` | 綜合偵測：widow heading / orphan label / empty page / overlap |
+| `detect_layout_issues` | 綜合偵測：留在頁底的標題（widow heading）、頁首短行、整頁留白、頁尾留白、block 重疊 |
 | `punct_check` | 掃 .tex source 找半形標點夾在 CJK 中間（`,;:?!()`）；不檢查註解、數學式與網址，不是 .tex 或讀不到的檔案會回報沒有檢查 |
+
+`detect_layout_issues` 看每頁扣掉頁首、頁尾與頁碼之後的最後一行。字級比內文大，或整行粗體，就是標題。下列情形判斷不了，會列出頁碼與原因，請看 PDF：字型不在這台機器上而看不出粗細、下面還有圖形或小字、排滿整行、整頁沒有內文、頁面旋轉過、頁面沒有可讀的文字。兩種情形不會提醒：雙欄版面只看整頁最下面一行，所以看不到較高那一欄的欄底；用描邊做出來的假粗體（如 xeCJK 的 `AutoFakeBold`）若與內文同字級，看不出是標題。
 
 ## 系統需求
 
@@ -94,7 +96,7 @@ compile_chunk("\\begin{vocabbox}{XXX}...\\end{vocabbox}", "/project/preamble.tex
 ```
 # 整本掃 layout 問題
 detect_layout_issues("/project/main.pdf", null)
-# → 報告 widow heading / empty page / overlap pages
+# → 報告留在頁底的標題 / 頁首短行 / 整頁留白 / block 重疊
 
 # 偵測字疊
 find_overlaps("/project/main.pdf", "44-50", 4.0)

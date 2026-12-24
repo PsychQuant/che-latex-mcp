@@ -18,6 +18,7 @@ struct LatexSourceMask {
     /// Commands whose last argument is verbatim text, with the number of ordinary arguments before it.
     static let verbatimCommands = ["verb": 0, "Verb": 0, "spverb": 0, "lstinline": 0, "mintinline": 1, "mint": 1]
     /// Commands whose first argument is an address, where `%` and `$` are ordinary characters.
+    /// It stands in braces or between two `|`. TikZ has its own `\path`, which goes on with a coordinate or an option.
     static let addressCommands: Set<String> = ["url", "nolinkurl", "path", "href"]
 
     private enum Kind {
@@ -93,17 +94,17 @@ struct LatexSourceMask {
             return start + 2
         }
         if let arguments = Self.verbatimCommands[name],
-           let end = verbatimEnd(from: afterName, after: arguments, options: name != "verb", delimiters: true) {
+           let end = verbatimEnd(from: afterName, after: arguments, options: name != "verb") {
             mark(afterName..<end, .literal)
             return end
         }
         if Self.addressCommands.contains(name),
-           let end = verbatimEnd(from: afterName, after: 0, options: true, delimiters: name != "href") {
+           let end = verbatimEnd(from: afterName, after: 0, options: name == "href", delimiters: name == "href" ? [] : ["|"]) {
             mark(afterName..<end, .hidden)
             return end
         }
         guard name == "begin", let (environment, contentStart) = environmentName(at: afterName) else { return afterName }
-        let isComment = environment == "comment" && startsLine(start)
+        let isComment = environment == "comment"
         guard isComment || Self.verbatimEnvironments.contains(environment), !unclosed.contains(environment) else {
             return afterName
         }
@@ -116,7 +117,10 @@ struct LatexSourceMask {
     }
 
     /// The index after `[options]`, `count` arguments in braces, and `{text}` or `|text|`; nil when one is missing.
-    private func verbatimEnd(from start: Int, after count: Int, options: Bool, delimiters: Bool) -> Int? {
+    /// Without `delimiters`, any mark can stand for `|`.
+    private func verbatimEnd(
+        from start: Int, after count: Int, options: Bool, delimiters: Set<Character>? = nil
+    ) -> Int? {
         var i = skippingSpaces(from: start)
         if i < characters.count, characters[i] == "*" { i += 1 }
         if options, let end = optionsEnd(at: i) { i = skippingSpaces(from: end) }
@@ -125,8 +129,8 @@ struct LatexSourceMask {
             i = skippingSpaces(from: close + 1)
         }
         if let close = closingBraces[i] { return close + 1 }
-        guard delimiters, i < characters.count, characters[i].isASCII, !characters[i].isLetter,
-              !characters[i].isNewline, characters[i] != "{" else { return nil }
+        guard i < characters.count, characters[i].isASCII, !characters[i].isLetter, !characters[i].isNewline,
+              characters[i] != "{", delimiters?.contains(characters[i]) ?? true else { return nil }
         let close = characters[(i + 1)...].firstIndex { $0 == characters[i] || $0.isNewline }
         return close.flatMap { characters[$0].isNewline ? nil : $0 + 1 }
     }
@@ -244,10 +248,6 @@ struct LatexSourceMask {
     private static func endsParagraph(at i: Int, in characters: [Character]) -> Bool {
         guard characters[i].isNewline else { return false }
         return characters[(i + 1)...].first { !$0.isWhitespace || $0.isNewline }?.isNewline ?? true
-    }
-
-    private func startsLine(_ i: Int) -> Bool {
-        characters[..<i].last { !$0.isWhitespace || $0.isNewline }?.isNewline ?? true
     }
 
     private func skippingSpaces(from i: Int) -> Int {

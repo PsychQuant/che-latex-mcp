@@ -32,7 +32,7 @@ struct PunctScanTests {
         "換行\\\\[2pt]\n例如:乙",
     ])
     func nothingBeforeALineHidesIt(source: String) {
-        #expect(found(source).last?.hasSuffix("::") == true)
+        #expect(found(source).last == "\(source.components(separatedBy: "\n").count)::")
     }
 
     // spectra-scenario: punct-check / Text that is skipped / display mathematics and a comment at the end of a line
@@ -69,6 +69,7 @@ struct PunctScanTests {
     func controlSymbolsAndTheCommentEnvironmentAreNotChecked() {
         #expect(found("甲\\,乙") == [])
         #expect(found("\\begin{comment}\n註:說明\n\\end{comment}\n甲,乙") == ["4:,"])
+        #expect(found("甲 \\begin{comment} 註:說明 \\end{comment}") == [])
     }
 
     // spectra-scenario: punct-check / Text that is skipped / a percent sign in verbatim text
@@ -79,6 +80,23 @@ struct PunctScanTests {
     ])
     func aPercentSignInVerbatimTextOrAnAddressIsNotAComment(command: String) {
         #expect(found("甲 \(command) 之後:丙") == ["1::"])
+    }
+
+    // spectra-scenario: punct-check / Text that is skipped / a path of a drawing
+    @Test("A command that shares its name with an address command has no address", arguments: [
+        "\\path (0,0) node {甲,乙} (1,1);", "\\path[->] (a) edge node {甲,乙} (b);", "\\path +(1,0) node {甲,乙} +(2,0);",
+        "\\path [draw] (s) -- node [above] {甲,乙} (t);", "\\path \\foreach \\x in {1} {(0,0) node {甲,乙}} \\x;", "\\let\\url\\relax 甲,乙 \\relax",
+    ])
+    func aCommandThatSharesItsNameWithAnAddressCommandHasNoAddress(source: String) {
+        #expect(found(source) == ["1:,"])
+    }
+
+    // spectra-scenario: punct-check / Text that is skipped / a verbatim environment with a star
+    @Test("The content of a verbatim environment is checked, a percent sign included", arguments: [
+        "verbatim", "verbatim*", "Verbatim", "Verbatim*", "filecontents", "filecontents*", "lstlisting",
+    ])
+    func theContentOfAVerbatimEnvironmentIsCheckedAPercentSignIncluded(name: String) {
+        #expect(found("\\begin{\(name)}\n% 註:說明\n\\end{\(name)}") == ["2::"])
     }
 
     // spectra-scenario: punct-check / Marks that open nothing / an environment without its end in the paragraph
@@ -143,7 +161,7 @@ struct PunctCheckToolTests {
             ("$x,甲$", false), ("$$x,甲$$", false), ("\\(x,甲\\)", false), ("\\[x,甲\\]", false), ("$\\text{甲,$x$}$", false),
             ("\\begin{equation}x,甲\\end{equation}", false), ("甲\\,乙", false), ("\\$", false), ("\\%", false), ("\\\\", false),
             ("{$}", false), ("{\\(}", false), ("{\\begin{equation}}", false), ("{\\end{equation}}", false),
-            ("\\mintinline{c}{%$}", false), ("\\Verb|%$|", false), ("\\url|a%$|", false), ("\\href[x]{a%$}{甲}", false),
+            ("\\mintinline{c}{%$}", false), ("\\Verb|%$|", false), ("\\url|a%$|", false), ("\\path (0,0) node {甲,乙} (1,1);", true), ("\\href[x]{a%$}{甲}", false),
         ]
         // What can only end a line, and what only a paragraph can hold.
         let ends = ["", "", "% 甲,乙 $ \\[ { \\begin{equation}", " %"]
@@ -240,6 +258,15 @@ struct PunctCheckToolTests {
         let link = directory.url.appendingPathComponent("link")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory.url.appendingPathComponent("real"))
         #expect(punctCheck(sourcePath: link.path).contains("總計 1 處（1 個檔案掃過）"))
+    }
+
+    // spectra-scenario: punct-check / A single file / a link to a file
+    @Test("A file given by a link is named as the caller named it")
+    func aFileGivenByALinkIsNamedAsTheCallerNamedIt() throws {
+        try directory.write("甲,乙", to: "real.txt")
+        let link = directory.url.appendingPathComponent("a.tex")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory.url.appendingPathComponent("real.txt"))
+        #expect(punctCheck(sourcePath: link.path).section("a.tex （1 處）") != nil)
     }
 
     // spectra-scenario: punct-check / A directory / no LaTeX source

@@ -226,6 +226,56 @@ struct LayoutIssueTests {
         #expect(report.section(undecided)?.first?.contains("同樣的一行") == true)
     }
 
+    private static let plot: [TestPDF.Item] = [
+        .text("score", y: 262, x: 200), .box(x: 215, y: 120, width: 1, height: 135), .box(x: 215, y: 120, width: 150, height: 1),
+        .text("20", y: 220, x: 195), .text("10", y: 170, x: 195), .text("1 2 3", y: 106, x: 250), .text("time in s", y: 118, x: 372),
+        .box(x: 230, y: 130, width: 40, height: 60),
+    ]
+    private static let caption = TestPDF.Item.text("Figure 1: a made up caption.", y: 80)
+    private static let figureCases: [(name: String, below: [TestPDF.Item], isListed: Bool)] = [
+        ("a plot with labels", plot, true),
+        ("a plot with labels and a caption", plot + [caption], true),
+        ("rows of a table and its caption", [.text("Alpha 1 2", y: 260, x: 200), .text("Beta 3 4", y: 246, x: 200), .text("Table 1 Caption", y: 220)], true),
+        ("a paragraph and a plot", [.text("One short line.", y: 280)] + plot + [caption], false),
+        ("a list and a plot", [.text("• Apples", y: 280, x: 90)] + plot + [caption], false),
+        ("a list", [.text("• Apples", y: 280, x: 90), .text("• Pears", y: 266, x: 90)], false),
+        ("a plot and a page of text", [.box(x: 215, y: 200, width: 150, height: 90)] + TestPDF.body(8, from: 180), false),
+    ]
+
+    // spectra-scenario: layout-issues / The data does not settle it / figures with text, and text above figures
+    @Test("A heading is undecided when a figure or a table is the first thing below it", arguments: [
+        TestPDF.Item.text("2 Made up heading", y: 300, size: 14, font: .bold),
+        .text("2 Made up heading", y: 300, size: 14, font: .bold, x: 200),
+        .text("1.2 Made up heading", y: 300, font: .missing),
+        // The title page has three lines in this size.
+        .text("Made up heading", y: 300, size: 12.5),
+    ])
+    func aHeadingIsUndecidedWhenAFigureOrATableIsTheFirstThingBelowIt(heading: TestPDF.Item) throws {
+        let title = TestPDF.Page(items: (0..<3).map { .text("Ann Example \($0)", y: 600 - Double($0) * 16, size: 12.5, x: 250) })
+        for (name, below, isListed) in Self.figureCases {
+            let report = try report([title, .init(items: TestPDF.body(20) + [heading] + below), .init(items: TestPDF.body(30))])
+            #expect(!pages(widow, in: report).contains(2), "\(name)")
+            #expect(pages(undecided, in: report).contains(2) == isListed, "\(name)")
+        }
+        // Also as the first line of its page.
+        let report = try report([title, .init(items: [heading] + Self.plot), .init(items: TestPDF.body(30))])
+        #expect(pages(undecided, in: report).contains(2))
+    }
+
+    // spectra-scenario: layout-issues / The last line is a heading / a word made of roman numerals
+    @Test("A word made of roman numerals is a heading, not a page number", arguments: [("Mix", [1]), ("xii", []), ("XII", [])])
+    func aWordMadeOfRomanNumeralsIsAHeadingNotAPageNumber(text: String, expected: [Int]) throws {
+        let page = TestPDF.Page(items: TestPDF.body(20) + [.text(text, y: 80, size: 14, font: .bold)])
+        #expect(try pages(widow, in: report([page, .init(items: TestPDF.body(30))])) == expected)
+    }
+
+    // spectra-scenario: layout-issues / The data does not settle it / a page larger than the format allows
+    @Test("A page larger than the PDF format allows is not drawn", arguments: [200_000.0, 1e20])
+    func aPageLargerThanThePDFFormatAllowsIsNotDrawn(side: Double) throws {
+        let page = TestPDF.Page(items: TestPDF.body(20) + [.text("2 Made up heading", y: 300, size: 14, font: .bold)], side: side)
+        #expect(try pages(undecided, in: report([page])) == [1])
+    }
+
     @Test("A page with only its page number is not listed, and one with a drawing is")
     func aPageWithOnlyItsPageNumberIsNotListedAndOneWithADrawingIs() throws {
         let report = try report([
@@ -235,12 +285,12 @@ struct LayoutIssueTests {
         #expect(pages(undecided, in: report) == [3])
     }
 
-    @Test("A sentence can end with a closing quote or a vertical full stop", arguments: [
+    @Test("The end of a sentence and a list item cannot be headings", arguments: [
         ("這是一句話。", true), ("這是一句話︒", true), ("「這是一句話。」", true), ("a sentence.)", true),
-        ("第三節 虛構的標題", false), ("Is it a heading?", false), ("標題（附錄）", false),
+        ("第三節 虛構的標題", false), ("Is it a heading?", false), ("標題（附錄）", false), ("• Apples", true),
     ])
-    func aSentenceCanEndWithAClosingQuoteOrAVerticalFullStop(text: String, expected: Bool) {
-        #expect(PageLayout.endsSentence(text) == expected)
+    func theEndOfASentenceAndAListItemCannotBeHeadings(text: String, isText: Bool) {
+        #expect(PageLayout.canBeHeading(text) == !isText)
     }
 
     @Test("Body text in a font whose weight is unknown is not listed")

@@ -248,11 +248,11 @@ final class PageLayout {
         let above = isText ? rows : Array(rows.dropLast(small.count))
         guard let last = above.last else { return .fine }
         guard isProminent(last) else {
-            if let heading = headingAboveFigure(above, on: page) {
+            if let heading = headingAboveFigure(rows, on: page, footerTop: footerTop) {
                 return .undecided(text: heading.text, reason: "下面是圖表，看不出後面有沒有內文")
             }
-            let isShort = last.bounds.width < 0.9 * body.lineWidth
-            guard isShort, !Self.endsSentence(last.text), last.size >= 0.93 * body.size else { return .fine }
+            guard !isFullLine(last), Self.canBeHeading(last.text), last.size >= 0.93 * body.size
+            else { return .fine }
             if last.weight == .unknown { return .undecided(text: last.text, reason: "字型不在這台機器上，看不出粗細") }
             return body.isLargerText(last)
                 ? .undecided(text: last.text, reason: "字級比大部分的文字大，但別處的內文也用這個字級") : .fine
@@ -275,10 +275,15 @@ final class PageLayout {
 
     // MARK: Headings
 
-    /// Larger than the body text, or bold in a document whose body text is not; and not the end of a sentence.
+    /// Larger than the body text, or bold in a document whose body text is not.
     private func isProminent(_ row: PageRow) -> Bool {
-        guard !Self.endsSentence(row.text), !body.isLargerText(row) else { return false }
+        guard Self.canBeHeading(row.text), !body.isLargerText(row) else { return false }
         return row.size >= 1.07 * body.size || (row.weight == .bold && !body.isBold && row.size >= 0.93 * body.size)
+    }
+
+    /// Neither the end of a sentence nor a list item.
+    static func canBeHeading(_ text: String) -> Bool {
+        !endsSentence(text) && !text.starts(with: /[•◦▪▫●○■□‣►∗*·–—-]\s/)
     }
 
     /// The last mark before closing quotes and brackets. PDFKit gives some full stops in their vertical form.
@@ -286,15 +291,38 @@ final class PageLayout {
         text.last { !"」』）)”’\"'".contains($0) }.map { "。．.，,、；;：:︒︐︑︔︓".contains($0) } ?? false
     }
 
-    /// The last heading, when a figure or a table stands right below it and at most five lines end the page.
-    /// They can be its caption. A table is known by its caption only.
-    private func headingAboveFigure(_ rows: [PageRow], on page: PDFPage) -> PageRow? {
-        guard let index = rows.lastIndex(where: isProminent), index > 0, index + 1 < rows.count else { return nil }
-        let heading = rows[index], next = rows[index + 1]
-        if next.text.starts(with: /(圖|表|Figure|Fig\.|Table)\s*\d/) { return heading }
-        let gap = heading.bounds.minY - next.bounds.maxY
-        guard rows.count - index - 1 <= 5, gap > 2 * body.size else { return nil }
-        return PageInk.hasInk(page, from: next.bounds.maxY + 3, to: heading.bounds.minY - 3) ? heading : nil
+    /// The last heading of the page, when a figure or a table stands below it before any text does.
+    ///
+    /// Text is a full line, the end of a sentence or a list item; labels of a figure and rows of a table are not.
+    /// More than five full lines are text, whatever stands above them.
+    private func headingAboveFigure(_ rows: [PageRow], on page: PDFPage, footerTop: CGFloat) -> PageRow? {
+        let margin = rows.filter(isFullLine).map(\.bounds.minX).min() ?? 0
+        guard let index = rows.lastIndex(where: { canHeadFigure($0, margin: margin) }) else { return nil }
+        let heading = rows[index], below = rows[(index + 1)...]
+        guard below.count(where: { isFullLine($0) && !isCaption($0) }) <= 5 else { return nil }
+        for (upper, row) in zip(rows[index...], below) {
+            if isCaption(row) || PageInk.hasInk(page, from: row.bounds.maxY + 3, to: upper.bounds.minY - 3) { return heading }
+            if row.size >= 0.93 * body.size, isFullLine(row) || !Self.canBeHeading(row.text) { return nil }
+        }
+        guard let last = below.last else { return nil }
+        return PageInk.hasInk(page, from: footerTop, to: last.bounds.minY - 3) ? heading : nil
+    }
+
+    /// A heading, or a short line that may be one: in a size in which the document also has text, or of unknown weight
+    /// at the left margin, where the labels of a figure rarely stand.
+    private func canHeadFigure(_ row: PageRow, margin: CGFloat) -> Bool {
+        if isProminent(row) { return true }
+        guard !isFullLine(row), Self.canBeHeading(row.text), row.size >= 0.93 * body.size else { return false }
+        let hasLetters = row.text.contains(where: \.isLetter)
+        return body.isLargerText(row) || (row.weight == .unknown && hasLetters && row.bounds.minX <= margin + 2)
+    }
+
+    private func isFullLine(_ row: PageRow) -> Bool {
+        row.size >= 0.93 * body.size && row.bounds.width >= 0.9 * body.lineWidth
+    }
+
+    private func isCaption(_ row: PageRow) -> Bool {
+        row.text.starts(with: /(圖|表|Figure|Fig\.|Table)\s*\d/)
     }
 
     // MARK: Running headers and footers
@@ -361,7 +389,9 @@ final class PageLayout {
         let roman = /m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})/
         let core = text.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "-–—· ").union(.whitespaces))
         guard !core.isEmpty else { return false }
-        return core.wholeMatch(of: roman) != nil
+        // `xii` or `XII`; `Mix` is a word.
+        let isOneCase = [text.lowercased(), text.uppercased()].contains(text)
+        return (isOneCase && core.wholeMatch(of: roman) != nil)
             || core.wholeMatch(of: /(page\s*)?\d{1,4}(\s*(\/|of)\s*\d{1,4})?/) != nil
             || core.wholeMatch(of: /第\s*\d{1,4}\s*頁([，,\s]*共\s*\d{1,4}\s*頁)?/) != nil
     }
@@ -371,8 +401,11 @@ enum PageInk {
     /// Whether something other than a thin rule is drawn between two heights of a page.
     static func hasInk(_ page: PDFPage, from low: CGFloat, to high: CGFloat) -> Bool {
         let bounds = page.bounds(for: .mediaBox)
+        guard high > low else { return false }
+        // The largest page the PDF format has. A larger one is not drawn, so what stands there is not known.
+        guard bounds.width <= 14_400, bounds.height <= 14_400 else { return true }
         let width = Int(bounds.width), height = Int(bounds.height)
-        guard high > low, width > 0, height > 0, let image = PDFHelper.renderPage(page, scale: 1) else { return false }
+        guard width > 0, height > 0, let image = PDFHelper.renderPage(page, scale: 1) else { return false }
         var pixels = [UInt8](repeating: 255, count: width * height)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(

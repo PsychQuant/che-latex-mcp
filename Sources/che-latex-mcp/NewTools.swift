@@ -584,13 +584,12 @@ func boxWarnings(projectPath: String, mainFile: String, severityMin: String?) ->
 // MARK: - punct_check
 
 func punctCheck(sourcePath: String) -> String {
-    // A directory given by a symbolic link is walked like any other.
-    let url = URL(fileURLWithPath: sourcePath).resolvingSymlinksInPath()
+    let url = URL(fileURLWithPath: sourcePath)
     var isDir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: sourcePath, isDirectory: &isDir) else {
         return "❌ 找不到 \(sourcePath)"
     }
-    guard isDir.boolValue || isTexFile(URL(fileURLWithPath: sourcePath)) else {
+    guard isDir.boolValue || isTexFile(url) else {
         return "❌ 沒有檢查 \(sourcePath)：punct_check 只讀 .tex 檔"
     }
 
@@ -598,7 +597,8 @@ func punctCheck(sourcePath: String) -> String {
     var archived = 0
     var unchecked: [String] = []
     if isDir.boolValue {
-        let found = texFiles(in: url)
+        // A directory given by a symbolic link is walked like any other.
+        let found = texFiles(in: url.resolvingSymlinksInPath())
         files = found.files.filter { !$0.path.contains("_archive") }
         archived = found.files.count - files.count
         unchecked = found.unchecked

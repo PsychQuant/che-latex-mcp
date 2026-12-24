@@ -48,7 +48,7 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 下列情形判斷不了，會列出頁碼與原因，請看 PDF：
 
 - 字型不在這台機器上，看不出粗細（LaTeX 預設字型的同字級粗體標題常是這樣）
-- 標題下面有小字、圖形，或「圖 1」「Table 2」這類圖表說明
+- 標題下面先遇到圖形、小字，或「圖 1」「Table 2」這類圖表說明，還沒有遇到內文（整行、句子的結尾或清單項目）
 - 排滿整行的大字或粗體
 - 文件的內文有兩種字級，而最後一行用的是較大的那一種
 - 前後幾頁在同一個高度有同樣的一行
@@ -59,11 +59,12 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 - 雙欄版面只看整頁最下面一行，看不到較高那一欄的欄底
 - 用描邊做出來的假粗體（如 xeCJK 的 `AutoFakeBold`）若與內文同字級，看不出是標題
 - 標題下面是沒有說明文字的表格，或說明不是以「表 1」「Table 1」這類開頭
+- 清單項目（以 `•`、`–` 這類記號開頭的行）一律不當成標題
 - 沒有頁碼的文件裡，前後幾頁重複的最後一行會當成頁尾
 
 整本掃描要讀每一頁的字型，幾百頁的文件可能要十幾秒以上；改完一部分只想看那幾頁時，用 `page_range`。
 
-`punct_check` 認得的逐字指令是 `\verb`、`\Verb`、`\spverb`、`\lstinline`、`\mintinline`、`\mint`，以及 `verbatim`、`lstlisting`、`minted` 這類環境。文件自己定義的逐字指令與環境照一般 LaTeX 讀，裡面的 `%` 會被當成註解。
+`punct_check` 認得的逐字指令是 `\verb`、`\Verb`、`\spverb`、`\lstinline`、`\mintinline`、`\mint`，以及 `verbatim`、`lstlisting`、`minted` 這類環境。`\url`、`\nolinkurl`、`\path` 的網址只認大括號或兩條直線中間的內容，所以 TikZ 的 `\path` 照一般文字檢查。文件自己定義的逐字指令與環境照一般 LaTeX 讀，裡面的 `%` 會被當成註解。
 
 ## 系統需求
 

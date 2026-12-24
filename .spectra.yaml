@@ -12,9 +12,6 @@ spec_dir: docs/spectra
 tdd: true
 audit: true
 
-# CLI command written into generated tool files (spectra, spxa)
-# cli_command: spectra
-
 # AI tools to generate instruction files for
 # tools:
 #   - claude

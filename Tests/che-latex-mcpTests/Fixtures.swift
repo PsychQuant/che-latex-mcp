@@ -44,6 +44,8 @@ struct TestPDF {
     struct Page {
         var items: [Item]
         var rotation = 0
+        /// The width and the height, when they are not those of A4 paper.
+        var side: Double?
     }
 
     /// A full line of body text. Its first word is replaced by another one on each page, because a line that is the
@@ -76,8 +78,9 @@ struct TestPDF {
             // Only the fonts the page uses, as TeX engines write them.
             let used = fonts.enumerated().filter { content.contains("/F\($0.offset) ") }
                 .map { "/F\($0.offset) \(3 + $0.offset) 0 R" }.joined(separator: " ")
+            let size = page.side.map { String(format: "%.0f %.0f", $0, $0) } ?? "595 842"
             objects.append("""
-                << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Rotate \(page.rotation) \
+                << /Type /Page /Parent 2 0 R /MediaBox [0 0 \(size)] /Rotate \(page.rotation) \
                 /Resources << /Font << \(used) >> >> /Contents \(firstPage + index * 2 + 1) 0 R >>
                 """)
             objects.append("<< /Length \(content.utf8.count) >>\nstream\n\(content)\nendstream")
@@ -102,7 +105,7 @@ struct TestPDF {
             let index = Font.allCases.firstIndex(of: font)!
             let word = "Page" + String(repeating: "x", count: page + 1)
             let text = text == bodyLine ? text.replacing("This", with: word, maxReplacements: 1) : text
-            return "BT /F\(index) \(size) Tf \(x) \(y) Td (\(text)) Tj ET"
+            return "BT /F\(index) \(size) Tf \(x) \(y) Td (\(text.replacing("•", with: "\\225"))) Tj ET"
         case let .box(x, y, width, height):
             return "\(x) \(y) \(width) \(height) re f"
         }

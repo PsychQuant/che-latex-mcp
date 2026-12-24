@@ -4,7 +4,8 @@ import PDFKit
 
 /// One line of a page: everything PDFKit gives at the same height.
 struct PageRow {
-    enum Weight { case regular, bold, unknown }
+    /// `mixed`: some of it is bold, as in a bold heading that holds a formula.
+    enum Weight { case regular, bold, mixed, unknown }
 
     let text: String
     let bounds: CGRect
@@ -65,15 +66,17 @@ enum PageRowReader {
             text: pieces.map(\.text).joined(separator: " "),
             bounds: pieces.dropFirst().reduce(pieces[0].bounds) { $0.union($1.bounds) },
             size: mostCommon(characters.map(\.size)) ?? 0,
-            weight: weight(of: letters.isEmpty ? characters : letters))
+            weight: weight(ofLetters: letters.isEmpty ? characters : letters, in: characters))
     }
 
     /// A row is bold when no letter in it is known to be regular and at least half of them are known to be bold.
-    private static func weight(of characters: [StyledCharacter]) -> PageRow.Weight {
-        let bold = characters.count { $0.weight == .bold }
-        let unknown = characters.count { $0.weight == .unknown }
-        if bold > 0, bold + unknown == characters.count, bold >= unknown { return .bold }
-        return unknown * 2 >= characters.count ? .unknown : .regular
+    /// It is regular only when nothing in it is bold and the weight of every letter is known.
+    private static func weight(ofLetters letters: [StyledCharacter], in row: [StyledCharacter]) -> PageRow.Weight {
+        let bold = letters.count { $0.weight == .bold }
+        let unknown = letters.count { $0.weight == .unknown }
+        if bold > 0, bold + unknown == letters.count, bold >= unknown { return .bold }
+        if row.contains(where: { $0.weight == .bold }) { return .mixed }
+        return unknown > 0 ? .unknown : .regular
     }
 
     static func mostCommon(_ values: [Double]) -> Double? {
@@ -222,7 +225,8 @@ final class PageLayout {
         content(ofPage: number - 1).rows.first.map(\.text).flatMap { $0.count <= limit ? $0 : nil }
     }
 
-    /// Whether the last line above the running footer is a heading.
+    /// Whether the last line above the running footer is a heading. A heading with a caption, a table or any other line
+    /// below it is not the last line, and the answer does not speak of it.
     func bottom(page number: Int) -> Bottom {
         let index = number - 1
         guard let page = document.page(at: index) else { return .fine }
@@ -248,12 +252,12 @@ final class PageLayout {
         let above = isText ? rows : Array(rows.dropLast(small.count))
         guard let last = above.last else { return .fine }
         guard isProminent(last) else {
-            if let heading = headingAboveFigure(rows, on: page, footerTop: footerTop) {
-                return .undecided(text: heading.text, reason: "下面是圖表，看不出後面有沒有內文")
-            }
             guard !isFullLine(last), Self.canBeHeading(last.text), last.size >= 0.93 * body.size
             else { return .fine }
             if last.weight == .unknown { return .undecided(text: last.text, reason: "字型不在這台機器上，看不出粗細") }
+            if last.weight == .mixed, !body.isBold {
+                return .undecided(text: last.text, reason: "只有一部分是粗體，可能是含數學式的標題")
+            }
             return body.isLargerText(last)
                 ? .undecided(text: last.text, reason: "字級比大部分的文字大，但別處的內文也用這個字級") : .fine
         }
@@ -281,9 +285,10 @@ final class PageLayout {
         return row.size >= 1.07 * body.size || (row.weight == .bold && !body.isBold && row.size >= 0.93 * body.size)
     }
 
-    /// Neither the end of a sentence nor a list item.
+    /// Neither the end of a sentence, nor a list item, nor the caption of a figure or a table.
     static func canBeHeading(_ text: String) -> Bool {
         !endsSentence(text) && !text.starts(with: /[•◦▪▫●○■□‣►∗*·–—-]\s/)
+            && !text.starts(with: /(圖|表|Figure|Fig\.|Table)\s*\d/)
     }
 
     /// The last mark before closing quotes and brackets. PDFKit gives some full stops in their vertical form.
@@ -291,38 +296,8 @@ final class PageLayout {
         text.last { !"」』）)”’\"'".contains($0) }.map { "。．.，,、；;：:︒︐︑︔︓".contains($0) } ?? false
     }
 
-    /// The last heading of the page, when a figure or a table stands below it before any text does.
-    ///
-    /// Text is a full line, the end of a sentence or a list item; labels of a figure and rows of a table are not.
-    /// More than five full lines are text, whatever stands above them.
-    private func headingAboveFigure(_ rows: [PageRow], on page: PDFPage, footerTop: CGFloat) -> PageRow? {
-        let margin = rows.filter(isFullLine).map(\.bounds.minX).min() ?? 0
-        guard let index = rows.lastIndex(where: { canHeadFigure($0, margin: margin) }) else { return nil }
-        let heading = rows[index], below = rows[(index + 1)...]
-        guard below.count(where: { isFullLine($0) && !isCaption($0) }) <= 5 else { return nil }
-        for (upper, row) in zip(rows[index...], below) {
-            if isCaption(row) || PageInk.hasInk(page, from: row.bounds.maxY + 3, to: upper.bounds.minY - 3) { return heading }
-            if row.size >= 0.93 * body.size, isFullLine(row) || !Self.canBeHeading(row.text) { return nil }
-        }
-        guard let last = below.last else { return nil }
-        return PageInk.hasInk(page, from: footerTop, to: last.bounds.minY - 3) ? heading : nil
-    }
-
-    /// A heading, or a short line that may be one: in a size in which the document also has text, or of unknown weight
-    /// at the left margin, where the labels of a figure rarely stand.
-    private func canHeadFigure(_ row: PageRow, margin: CGFloat) -> Bool {
-        if isProminent(row) { return true }
-        guard !isFullLine(row), Self.canBeHeading(row.text), row.size >= 0.93 * body.size else { return false }
-        let hasLetters = row.text.contains(where: \.isLetter)
-        return body.isLargerText(row) || (row.weight == .unknown && hasLetters && row.bounds.minX <= margin + 2)
-    }
-
     private func isFullLine(_ row: PageRow) -> Bool {
         row.size >= 0.93 * body.size && row.bounds.width >= 0.9 * body.lineWidth
-    }
-
-    private func isCaption(_ row: PageRow) -> Bool {
-        row.text.starts(with: /(圖|表|Figure|Fig\.|Table)\s*\d/)
     }
 
     // MARK: Running headers and footers

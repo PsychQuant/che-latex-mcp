@@ -171,10 +171,6 @@ struct LayoutIssueTests {
             (.init(items: TestPDF.body(20) + [heading] + (0..<8).map {
                 .text("line \($0) of a long made up note in small type", y: 150 - Double($0) * 10, size: 8)
             }), "小字"),
-            (.init(items: TestPDF.body(20) + [
-                heading, .box(x: 100, y: 120, width: 300, height: 130), .text("A made up caption without a number.", y: 90),
-            ]), "圖表"),
-            (.init(items: TestPDF.body(20) + [heading, .text("Table 2 A made up caption of body size.", y: 200)]), "圖表"),
             (.init(items: TestPDF.body(20) + [.text("1.2.3 Made up heading", y: 300, font: .missing)]), "粗細"),
             (.init(items: TestPDF.body(20) + [
                 .text("1.2.3 Made up heading", y: 300, font: .missing), .text("1 A made up note in small type", y: 80, size: 8),
@@ -226,40 +222,62 @@ struct LayoutIssueTests {
         #expect(report.section(undecided)?.first?.contains("同樣的一行") == true)
     }
 
-    private static let plot: [TestPDF.Item] = [
-        .text("score", y: 262, x: 200), .box(x: 215, y: 120, width: 1, height: 135), .box(x: 215, y: 120, width: 150, height: 1),
-        .text("20", y: 220, x: 195), .text("10", y: 170, x: 195), .text("1 2 3", y: 106, x: 250), .text("time in s", y: 118, x: 372),
-        .box(x: 230, y: 130, width: 40, height: 60),
-    ]
-    private static let caption = TestPDF.Item.text("Figure 1: a made up caption.", y: 80)
-    private static let figureCases: [(name: String, below: [TestPDF.Item], isListed: Bool)] = [
-        ("a plot with labels", plot, true),
-        ("a plot with labels and a caption", plot + [caption], true),
-        ("rows of a table and its caption", [.text("Alpha 1 2", y: 260, x: 200), .text("Beta 3 4", y: 246, x: 200), .text("Table 1 Caption", y: 220)], true),
-        ("a paragraph and a plot", [.text("One short line.", y: 280)] + plot + [caption], false),
-        ("a list and a plot", [.text("• Apples", y: 280, x: 90)] + plot + [caption], false),
-        ("a list", [.text("• Apples", y: 280, x: 90), .text("• Pears", y: 266, x: 90)], false),
-        ("a plot and a page of text", [.box(x: 215, y: 200, width: 150, height: 90)] + TestPDF.body(8, from: 180), false),
-    ]
+    /// Two pieces on one line, as TeX writes a formula in a heading.
+    private static func line(_ first: String, _ firstFont: TestPDF.Font, _ second: String, _ secondFont: TestPDF.Font) -> [TestPDF.Item] {
+        [.text(first, y: 80, font: firstFont), .text(second, y: 80, font: secondFont, x: 250)]
+    }
 
-    // spectra-scenario: layout-issues / The data does not settle it / figures with text, and text above figures
-    @Test("A heading is undecided when a figure or a table is the first thing below it", arguments: [
-        TestPDF.Item.text("2 Made up heading", y: 300, size: 14, font: .bold),
-        .text("2 Made up heading", y: 300, size: 14, font: .bold, x: 200),
-        .text("1.2 Made up heading", y: 300, font: .missing),
-        // The title page has three lines in this size.
-        .text("Made up heading", y: 300, size: 12.5),
+    // spectra-scenario: layout-issues / The data does not settle it / a line that is bold in part
+    @Test("A short last line that is bold in part, or whose weight is known in part, is undecided", arguments: [
+        (line("2.1 Made up estimate of", .bold, "n", .regular), "一部分是粗體"),
+        (line("2.1 of", .bold, "a much longer regular part", .regular), "一部分是粗體"),
+        (line("2.1.3", .bold, "n", .regular), "一部分是粗體"),
+        (line("Made up", .missing, "a much longer part in a font that is here", .times), "粗細"),
     ])
-    func aHeadingIsUndecidedWhenAFigureOrATableIsTheFirstThingBelowIt(heading: TestPDF.Item) throws {
-        let title = TestPDF.Page(items: (0..<3).map { .text("Ann Example \($0)", y: 600 - Double($0) * 16, size: 12.5, x: 250) })
-        for (name, below, isListed) in Self.figureCases {
-            let report = try report([title, .init(items: TestPDF.body(20) + [heading] + below), .init(items: TestPDF.body(30))])
-            #expect(!pages(widow, in: report).contains(2), "\(name)")
-            #expect(pages(undecided, in: report).contains(2) == isListed, "\(name)")
-        }
-        // Also as the first line of its page.
-        let report = try report([title, .init(items: [heading] + Self.plot), .init(items: TestPDF.body(30))])
-        #expect(pages(undecided, in: report).contains(2))
+    func aShortLastLineThatIsBoldInPartOrWhoseWeightIsKnownInPartIsUndecided(last: [TestPDF.Item], reason: String) throws {
+        let report = try report([.init(items: TestPDF.body(20) + last), .init(items: TestPDF.body(30))])
+        #expect(report.section(widow) == nil)
+        #expect(pages(undecided, in: report) == [1])
+        #expect(report.section(undecided)?.first?.contains(reason) == true)
+    }
+
+    @Test("A last line that is bold in part and is text is not listed", arguments: [
+        line("Note", .bold, "that this is a sentence.", .regular), line("Table 2", .bold, "A made up caption", .regular),
+    ])
+    func aLastLineThatIsBoldInPartAndIsTextIsNotListed(last: [TestPDF.Item]) throws {
+        let report = try report([.init(items: TestPDF.body(20) + last), .init(items: TestPDF.body(30))])
+        #expect(report.section(widow) == nil)
+        #expect(report.section(undecided) == nil)
+    }
+
+    @Test("In a document whose text is bold, a line that is bold in part is not listed")
+    func inADocumentWhoseTextIsBoldALineThatIsBoldInPartIsNotListed() throws {
+        let body = { (top: Double) in (0..<20).map { TestPDF.Item.text(TestPDF.bodyLine, y: top - Double($0) * 14, font: .bold) } }
+        let report = try report([.init(items: body(700) + Self.line("an end without", .bold, "n", .regular)), .init(items: body(690))])
+        #expect(report.section(undecided) == nil)
+    }
+
+    private static let notChecked = "標題下面接著圖或表的頁面沒有檢查"
+
+    // spectra-scenario: layout-issues / A figure or a table below a heading / contents below a heading
+    @Test("A heading with a caption, a table or labels below it is not judged, and the report says so", arguments: [
+        [TestPDF.Item.box(x: 100, y: 120, width: 300, height: 130), .text("Figure 1: a made up caption", y: 90)],
+        [.text("Table 1 Caption", y: 260), .text("Alpha 1 2", y: 240, x: 200), .text("Beta 3 4", y: 226, x: 200)],
+        [.box(x: 215, y: 120, width: 150, height: 1), .text("time in s", y: 100, x: 250)],
+        [.text("Table 1 A made up caption", y: 280, font: .bold)],
+    ])
+    func aHeadingWithACaptionATableOrLabelsBelowItIsNotJudgedAndTheReportSaysSo(below: [TestPDF.Item]) throws {
+        let heading = TestPDF.Item.text("2 Made up heading", y: 300, size: 14, font: .bold)
+        let report = try report([.init(items: TestPDF.body(20) + [heading] + below), .init(items: TestPDF.body(30))])
+        #expect(report.section(widow) == nil)
+        #expect(report.section(undecided) == nil)
+        #expect(report.contains(Self.notChecked))
+    }
+
+    // spectra-scenario: layout-issues / A figure or a table below a heading / reports with and without findings
+    @Test("Every report says that a heading above a figure or a table was not checked", arguments: [Set<Int>(), [2]])
+    func everyReportSaysThatAHeadingAboveAFigureOrATableWasNotChecked(headings: Set<Int>) throws {
+        #expect(try report(document(3, headingAt: headings)).components(separatedBy: Self.notChecked).count == 2)
     }
 
     // spectra-scenario: layout-issues / The last line is a heading / a word made of roman numerals
@@ -285,11 +303,11 @@ struct LayoutIssueTests {
         #expect(pages(undecided, in: report) == [3])
     }
 
-    @Test("The end of a sentence and a list item cannot be headings", arguments: [
+    @Test("The end of a sentence, a list item and a caption cannot be headings", arguments: [
         ("這是一句話。", true), ("這是一句話︒", true), ("「這是一句話。」", true), ("a sentence.)", true),
-        ("第三節 虛構的標題", false), ("Is it a heading?", false), ("標題（附錄）", false), ("• Apples", true),
+        ("第三節 虛構的標題", false), ("Is it a heading?", false), ("標題（附錄）", false), ("• Apples", true), ("圖 3 各組的平均", true), ("Table 2", true), ("表面張力", false),
     ])
-    func theEndOfASentenceAndAListItemCannotBeHeadings(text: String, isText: Bool) {
+    func theEndOfASentenceAListItemAndACaptionCannotBeHeadings(text: String, isText: Bool) {
         #expect(PageLayout.canBeHeading(text) == !isText)
     }
 

@@ -105,9 +105,9 @@ struct LatexSourceMask {
         }
         guard name == "begin", let (environment, contentStart) = environmentName(at: afterName) else { return afterName }
         let isComment = environment == "comment"
-        guard isComment || Self.verbatimEnvironments.contains(environment), !unclosed.contains(environment) else {
-            return afterName
-        }
+        // Within a line, as in the definition of a macro, `\begin{comment}` may open nothing.
+        guard isComment ? startsLine(at: start) : Self.verbatimEnvironments.contains(environment),
+              !unclosed.contains(environment) else { return afterName }
         guard let end = firstIndex(of: "\\end{\(environment)}", from: contentStart) else {
             unclosed.insert(environment)
             return afterName
@@ -238,6 +238,10 @@ struct LatexSourceMask {
 
     private func isPlain(_ character: Character, at i: Int) -> Bool {
         i < characters.count && kinds[i] == .plain && characters[i] == character
+    }
+
+    private func startsLine(at i: Int) -> Bool {
+        characters[..<i].last { !$0.isWhitespace || $0.isNewline }?.isNewline ?? true
     }
 
     private func endOfLine(from i: Int) -> Int {

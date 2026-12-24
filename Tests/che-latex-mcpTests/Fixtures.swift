@@ -32,6 +32,8 @@ struct TestPDF {
     enum Font: String, CaseIterable {
         case regular = "Helvetica"
         case bold = "Helvetica-Bold"
+        /// On every Mac, and never the font PDFKit puts in the place of another one.
+        case times = "Times-Roman"
         /// Not embedded and on no machine: PDFKit substitutes it, and its weight is lost.
         case missing = "NoSuchTestFont-Bold"
     }

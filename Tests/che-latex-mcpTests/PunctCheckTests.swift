@@ -69,7 +69,15 @@ struct PunctScanTests {
     func controlSymbolsAndTheCommentEnvironmentAreNotChecked() {
         #expect(found("甲\\,乙") == [])
         #expect(found("\\begin{comment}\n註:說明\n\\end{comment}\n甲,乙") == ["4:,"])
-        #expect(found("甲 \\begin{comment} 註:說明 \\end{comment}") == [])
+        #expect(found("  \\begin{comment} 註:說明 \\end{comment}") == [])
+    }
+
+    // spectra-scenario: punct-check / Marks that open nothing / a comment environment in the definition of a macro
+    @Test("The comment environment begins only at the start of a line")
+    func theCommentEnvironmentBeginsOnlyAtTheStartOfALine() {
+        let macro = "\\newcommand{\\note}{\\begin{comment}}\n甲,乙\n\\begin{comment}\n註:說明\n\\end{comment}\n例如:乙"
+        #expect(found(macro) == ["2:,", "6::"])
+        #expect(found("甲 \\begin{comment} 註:說明 \\end{comment}") == ["1::"])
     }
 
     // spectra-scenario: punct-check / Text that is skipped / a percent sign in verbatim text

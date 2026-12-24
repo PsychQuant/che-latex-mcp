@@ -257,6 +257,7 @@ enum LogParser {
 
 enum SourceCheck {
     /// Scan source for half-width punctuation between CJK characters that should be full-width.
+    /// Comments, mathematics and URLs are left out (`LatexSourceMask`).
     /// Returns (line_num, col, found_char, suggested_char, line_excerpt).
     static func halfwidthPunctuation(in source: String) -> [(line: Int, col: Int, found: Character, suggested: String, excerpt: String)] {
         let halfToFull: [Character: String] = [
@@ -265,28 +266,23 @@ enum SourceCheck {
             "(": "（", ")": "）",
         ]
         var results: [(Int, Int, Character, String, String)] = []
-        let lines = source.components(separatedBy: .newlines)
-        var inMath = false
-        for (lineIdx, line) in lines.enumerated() {
-            // skip pure comment lines
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("%") { continue }
-            let chars = Array(line)
-            for i in 0..<chars.count {
+        let characters = Array(source)
+        let hidden = LatexSourceMask.hidden(in: characters)
+        // Split at `Character.isNewline`: CRLF is one line end.
+        for (lineIdx, chars) in characters.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+            for i in chars.indices where !hidden[i] {
                 let c = chars[i]
-                if c == "$" { inMath.toggle(); continue }
-                if inMath { continue }
                 guard let suggested = halfToFull[c] else { continue }
                 // Determine context: is this between CJK characters?
-                let prev = i > 0 ? chars[i - 1] : Character(" ")
-                let next = i + 1 < chars.count ? chars[i + 1] : Character(" ")
+                let prev = i > chars.startIndex ? chars[i - 1] : Character(" ")
+                let next = i + 1 < chars.endIndex ? chars[i + 1] : Character(" ")
                 if isCJK(prev) || isCJK(next) {
                     // Skip LaTeX syntax like `\foo{...}` — `{` `}` `[` `]` `\` adjacent
                     if c == "(" || c == ")" {
                         // For parens, only flag if BOTH sides are CJK (avoid `\foo(x)` etc)
                         if !(isCJK(prev) && isCJK(next)) { continue }
                     }
-                    let excerpt = String(line.prefix(min(60, line.count)))
-                    results.append((lineIdx + 1, i + 1, c, suggested, excerpt))
+                    results.append((lineIdx + 1, i - chars.startIndex + 1, c, suggested, String(chars.prefix(60))))
                 }
             }
         }

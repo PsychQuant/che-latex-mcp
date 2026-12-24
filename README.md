@@ -41,7 +41,7 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 | `extract_blocks` | 抽取頁面所有 text block（bbox + text + char count） |
 | `find_overlaps` | 偵測 block bbox 重疊（字疊／box 重疊 bug） |
 | `detect_layout_issues` | 綜合偵測：widow heading / orphan label / empty page / overlap |
-| `punct_check` | 掃 .tex source 找半形標點夾在 CJK 中間（`,;:?!()`） |
+| `punct_check` | 掃 .tex source 找半形標點夾在 CJK 中間（`,;:?!()`）；不檢查註解、數學式與網址，不是 .tex 或讀不到的檔案會回報沒有檢查 |
 
 ## 系統需求
 

@@ -151,7 +151,7 @@ let boxWarningsTool = Tool(
 
 let punctCheckTool = Tool(
     name: "punct_check",
-    description: "掃 .tex source 找半形標點夾在 CJK 中間（,;:?!()）— 應改全形",
+    description: "掃 .tex source 找半形標點夾在 CJK 中間（,;:?!()）— 應改全形。不檢查註解、數學式與網址；不是 .tex 或讀不到的檔案會回報沒有檢查",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -570,27 +570,32 @@ func punctCheck(sourcePath: String) -> String {
     guard FileManager.default.fileExists(atPath: sourcePath, isDirectory: &isDir) else {
         return "❌ 找不到 \(sourcePath)"
     }
-    var files: [String] = []
+    guard isDir.boolValue || isTexFile(url) else {
+        return "❌ 沒有檢查 \(sourcePath)：punct_check 只讀 .tex 檔"
+    }
+
+    var files = [url]
+    var archived = 0
+    var unreadable: [String] = []
     if isDir.boolValue {
-        if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) {
-            for case let fileURL as URL in enumerator {
-                if fileURL.pathExtension == "tex" && !fileURL.path.contains("_archive") {
-                    files.append(fileURL.path)
-                }
-            }
-        }
-    } else {
-        files = [sourcePath]
+        let found = texFiles(in: url)
+        files = found.files.filter { !$0.path.contains("_archive") }
+        archived = found.files.count - files.count
+        unreadable = found.unreadable
     }
 
     var result = ["# 標點符號檢查（半形夾在 CJK 中間）\n"]
     var totalIssues = 0
-    for f in files {
-        guard let content = try? String(contentsOfFile: f, encoding: .utf8) else { continue }
+    var checked = 0
+    for file in files {
+        guard let content = try? String(contentsOf: file, encoding: .utf8) else {
+            unreadable.append(file.path)
+            continue
+        }
+        checked += 1
         let issues = SourceCheck.halfwidthPunctuation(in: content)
         if issues.isEmpty { continue }
-        let shortName = (f as NSString).lastPathComponent
-        result.append("## \(shortName) （\(issues.count) 處）")
+        result.append("## \(file.lastPathComponent) （\(issues.count) 處）")
         for issue in issues.prefix(15) {
             result.append("- L\(issue.line):C\(issue.col)  '\(issue.found)' → '\(issue.suggested)'  「\(issue.excerpt)」")
         }
@@ -599,12 +604,43 @@ func punctCheck(sourcePath: String) -> String {
         }
         totalIssues += issues.count
     }
-    if totalIssues == 0 {
+
+    if !isDir.boolValue && checked == 0 {
+        return "❌ 無法讀取 \(sourcePath)，沒有檢查（不是 UTF-8 文字檔，或沒有讀取權限）"
+    }
+    if totalIssues > 0 {
+        result.append("\n總計 \(totalIssues) 處（\(checked) 個檔案掃過）")
+    } else if checked == 0 {
+        result.append("❌ 沒有掃到可以檢查的 .tex 檔" + (archived > 0 ? "（略過路徑含 _archive 的 \(archived) 個）" : ""))
+    } else if unreadable.isEmpty {
         result.append("✅ 沒有發現半形標點 issue")
     } else {
-        result.append("\n總計 \(totalIssues) 處（\(files.count) 個檔案掃過）")
+        result.append("讀得到的 \(checked) 個檔案沒有發現半形標點 issue")
+    }
+    if !unreadable.isEmpty {
+        result.append("\n## ⚠️ 沒有檢查：無法讀取（\(unreadable.count) 個）")
+        result += unreadable.map { "- \($0)" }
     }
     return result.joined(separator: "\n")
+}
+
+private func isTexFile(_ url: URL) -> Bool { url.pathExtension.lowercased() == "tex" }
+
+/// The `.tex` files under `directory`, and the paths the walk could not read.
+private func texFiles(in directory: URL) -> (files: [URL], unreadable: [String]) {
+    var files: [URL] = []
+    var unreadable: [String] = []
+    let enumerator = FileManager.default.enumerator(
+        at: directory, includingPropertiesForKeys: [.isDirectoryKey],
+        errorHandler: { url, _ in
+            unreadable.append(url.path)
+            return true
+        })
+    while let file = enumerator?.nextObject() as? URL {
+        let isDirectory = (try? file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        if isTexFile(file) && !isDirectory { files.append(file) }
+    }
+    return (files, unreadable)
 }
 
 // MARK: - compile_diff (git_ref)

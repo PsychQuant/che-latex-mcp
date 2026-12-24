@@ -5,6 +5,20 @@ All notable changes to che-latex-mcp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `punct_check` 不再把沒有檢查的內容回報成「沒有發現」（#1）：
+  - 單檔模式只收 `.tex`（不分大小寫）；其他檔案、讀不到或不是 UTF-8 的檔案回報 ❌。目錄模式列出讀不到的檔案，一個 `.tex` 都沒掃到時明說。
+  - `\$` 不再切換數學模式；沒有成對的數學記號不隱藏任何內容，也影響不到別的段落。
+  - 跳過 `\(…\)`、`\[…\]`、`$$…$$`、`equation` 類環境、行尾 `%` 註解，以及 `\url`、`\href` 等命令的網址。
+  - CRLF 檔案的行號不再多算一倍。
+
+### Internal
+
+- 新增 test target，用 `swift test` 執行；測試用的 .tex 與 PDF 都由測試自己產生。
+
 ## [0.5.0] - 2026-05-18
 
 ### Added — Pillar 5: Annotation-driven workflow

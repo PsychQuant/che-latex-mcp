@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Files that were not checked are named
-`punct_check` SHALL check only `.tex` files, whatever the case of the extension. For a single file that is not a `.tex` file, or that cannot be read as UTF-8 text, it SHALL return an error and SHALL NOT report the file as clean. For a directory, it SHALL name each `.tex` file it could not read and each folder it did not enter, because it cannot be read or is a symbolic link, and it SHALL say so when it scanned no file. A source path that is itself a symbolic link SHALL be followed.
+`punct_check` SHALL check only `.tex` files, whatever the case of the extension. For a single file that is not a `.tex` file, or that cannot be read as UTF-8 text, it SHALL return an error and SHALL NOT report the file as clean. For a directory, it SHALL name each `.tex` file it could not read and each folder it did not enter, because it cannot be read or is a symbolic link, and it SHALL say so when it scanned no file. A source path that is itself a symbolic link SHALL be followed; the report on a single file SHALL name it as the source path does.
 
 #### Scenario: A single file
 - **WHEN** the source path is one file
@@ -22,6 +22,11 @@
 - **GIVEN** `a.tex` with bytes that are not UTF-8
 - **WHEN** `punct_check` is called with its path
 - **THEN** the report starts with `❌` and says the file cannot be read
+
+##### Example: a link to a file
+- **GIVEN** a symbolic link `a.tex` to `real.txt` whose content is `甲,乙`
+- **WHEN** `punct_check` is called with the link
+- **THEN** the comma is reported under the name `a.tex`
 
 #### Scenario: A directory
 - **WHEN** the source path is a directory
@@ -53,7 +58,7 @@
 
 Mathematics is what stands in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the environments `math`, `displaymath`, `equation`, `align`, `alignat`, `flalign`, `gather`, `multline` and `eqnarray`, with or without `*`. A mark, or the `\begin` of an environment, SHALL open mathematics only when its closing mark stands in the same paragraph and the same group in braces. Otherwise it SHALL NOT hide any text.
 
-`%` and `$` SHALL be ordinary characters in the last argument of `\verb`, `\Verb`, `\spverb`, `\lstinline`, `\mintinline` and `\mint`, in the first argument of `\url`, `\nolinkurl`, `\path` and `\href`, and in the environments `verbatim`, `Verbatim`, `BVerbatim`, `LVerbatim`, `spverbatim`, `alltt`, `lstlisting`, `minted`, `tcblisting` and `filecontents`. These lists are closed: commands and environments that a document defines itself are read as ordinary LaTeX.
+`%` and `$` SHALL be ordinary characters in the last argument of `\verb`, `\Verb`, `\spverb`, `\lstinline`, `\mintinline` and `\mint`, in the first argument of `\url`, `\nolinkurl`, `\path` and `\href`, and in the environments `verbatim`, `Verbatim` and `filecontents`, with or without `*`, `BVerbatim`, `LVerbatim`, `spverbatim`, `alltt`, `lstlisting`, `minted` and `tcblisting`. The address of `\url`, `\nolinkurl` and `\path` stands in braces or between two `|`, that of `\href` in braces. A command of one of these names that is followed by anything else, such as the `\path` of a TikZ drawing, has no address. These lists are closed: commands and environments that a document defines itself are read as ordinary LaTeX.
 
 #### Scenario: Marks that open nothing
 - **WHEN** a line holds an escaped or unpaired mark
@@ -97,6 +102,16 @@ Mathematics is what stands in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the e
 - **GIVEN** `甲\,乙`, and `註:說明` in a `comment` environment
 - **WHEN** each source is scanned
 - **THEN** nothing is reported
+
+##### Example: a path of a drawing
+- **GIVEN** `\path (0,0) node {甲,乙} (1,1);`
+- **WHEN** the source is scanned
+- **THEN** the comma between `甲` and `乙` is reported
+
+##### Example: a verbatim environment with a star
+- **GIVEN** the line `% 註:說明` in a `verbatim*` environment
+- **WHEN** the source is scanned
+- **THEN** the colon is reported
 
 ---
 ### Requirement: A finding names its place in the source

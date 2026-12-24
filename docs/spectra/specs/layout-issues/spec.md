@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: A heading at the bottom of a page is reported
-`detect_layout_issues` SHALL look at the last line of each checked page, without running headers, running footers and page numbers. It SHALL report the line as a widow heading when the line does not end with a full stop, a comma, a colon or a semicolon, and its font is larger than the body text or the line is bold in a document whose body text is not. The answer for a page SHALL NOT depend on the page range that was asked for.
+`detect_layout_issues` SHALL look at the last line of each checked page, without running headers, running footers and page numbers. It SHALL report the line as a widow heading when the line does not end with a full stop, a comma, a colon or a semicolon, does not start with the mark of a list item, and its font is larger than the body text or the line is bold in a document whose body text is not. The answer for a page SHALL NOT depend on the page range that was asked for.
 
 #### Scenario: The last line is a heading
 - **WHEN** the last line above the page number is a heading
@@ -33,6 +33,11 @@
 - **WHEN** the whole document is checked, or `page_range` is `4`
 - **THEN** widow heading lists page 4
 
+##### Example: a word made of roman numerals
+- **GIVEN** a page that ends with the large line `Mix`, and another that ends with `xii`
+- **WHEN** `detect_layout_issues` is called
+- **THEN** widow heading lists the page with `Mix`; `xii` is taken for a page number
+
 ---
 ### Requirement: An undecided page is listed with the reason
 `detect_layout_issues` SHALL list a page as undecided, with the reason, when one of these conditions holds. The list is closed.
@@ -40,14 +45,14 @@
 1. The page is rotated.
 2. The page has graphics but no readable text, running lines aside.
 3. The page has a larger or bold last line and no body text to compare it with.
-4. The last line above small type is short, does not end a sentence, and the weight of its font is not known on this machine.
+4. The last line above small type is short, neither ends a sentence nor starts a list item, and the weight of its font is not known on this machine.
 5. The last line is larger than the body text, but the document also has running text in that size.
 6. A larger or bold last line fills the whole width.
 7. Small type stands below a heading, whatever the number of its lines. Small type that fills more than a third of the height of the page is text, not a note.
-8. Graphics stand below a heading, or a caption that starts with 圖, 表, Figure, Fig. or Table and a number stands right below it.
+8. Below a heading, graphics or a caption come before any text. A caption starts with 圖, 表, Figure, Fig. or Table and a number. Text is a full line, the end of a sentence or a list item; a label in a figure and a row of a table are not. More than five full lines below the heading are text, whatever stands above them. A heading is here also a short line in a size in which the document has running text, and a short line of unknown weight at the left margin.
 9. A line at the bottom that looks like a heading stands at the same height on a nearby page, with another line below it.
 
-It SHALL NOT report such a page as a widow heading, and SHALL NOT say that nothing was found. A page that has nothing but running lines SHALL NOT be listed as undecided.
+A page larger than 14,400 points on a side, which the PDF format does not allow, SHALL be taken to have graphics everywhere. The tool SHALL NOT report an undecided page as a widow heading, and SHALL NOT say that nothing was found. A page that has nothing but running lines SHALL NOT be listed as undecided.
 
 #### Scenario: The data does not settle it
 - **WHEN** one of these conditions holds for a checked page
@@ -77,6 +82,20 @@ It SHALL NOT report such a page as a widow heading, and SHALL NOT say that nothi
 - **GIVEN** two pages in a row that end with the bold line `Practice` at the same height, above the page number
 - **WHEN** `detect_layout_issues` is called
 - **THEN** both pages are listed as undecided
+
+##### Example: figures with text, and text above figures
+| Below the heading | Listed as undecided |
+|-------------------|---------------------|
+| a plot with labels, with or without a caption | yes |
+| rows of a table and `Table 1 Caption` | yes |
+| a short paragraph and a plot with a caption | no |
+| a list item and a plot with a caption | no |
+| a plot and more than five full lines of text | no |
+
+##### Example: a page larger than the format allows
+- **GIVEN** a page of 200,000 points on each side that ends with a heading
+- **WHEN** `detect_layout_issues` is called
+- **THEN** the page is listed as undecided
 
 ---
 ### Requirement: A short first line is not a widow heading

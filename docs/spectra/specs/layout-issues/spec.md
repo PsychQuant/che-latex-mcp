@@ -54,7 +54,7 @@
 10. A line at the bottom that looks like a heading stands at the same height on a nearby page, with another line below it. Other lines that repeat are running lines.
 11. The last line would be a widow heading, but it starts with a list mark.
 
-A short line that may be a heading fills less than nine tenths of a full line, is not in small type, and neither ends a sentence nor is a caption. Conditions 4 and 5 do not hold for a line that starts with a mark LaTeX itself puts before list items: `•`, `·` or `∗`, or `*`, `-`, `–`, `—`, `－` or `−` and a space. So, in a document whose body text is not bold, a short last line in the size of the body text passes without mention only when it ends a sentence, is a caption or starts with such a mark, or when nothing in it is bold and the weight of every letter is known.
+A short line that may be a heading fills less than nine tenths of a full line, is not in small type, and neither ends a sentence nor is a caption. Conditions 4 and 5 do not hold for a line that starts with a mark LaTeX or beamer itself puts before list items: `•`, `·`, `∗` or `▶`, or `*`, `-`, `–`, `—`, `－` or `−` and a space. So, in a document whose body text is not bold, a short last line in the size of the body text passes without mention only when it ends a sentence, is a caption or starts with such a mark, or when nothing in it is bold and the weight of every letter is known.
 
 A page larger than 14,400 points on a side, which the PDF format does not allow, SHALL be taken to have graphics everywhere. The tool SHALL NOT report an undecided page as a widow heading, and SHALL NOT say that nothing was found. A page that has nothing but running lines SHALL NOT be listed as undecided.
 
@@ -117,6 +117,11 @@ A page larger than 14,400 points on a side, which the PDF format does not allow,
 - **GIVEN** a page that ends with `• Apples` in the type of the body text, or in the size of the body text and a font that is not on this machine, or with a bold first word
 - **WHEN** `detect_layout_issues` is called
 - **THEN** the page is neither listed under widow heading nor as undecided
+
+##### Example: an ordinary item on a slide
+- **GIVEN** slides set in the default fonts of beamer, which are not on this machine, that hold a bold word and end with `▶` and a short text in the size of the body text
+- **WHEN** `detect_layout_issues` is called
+- **THEN** the pages are neither listed under widow heading nor as undecided
 
 ##### Example: a bold or larger bullet
 - **GIVEN** a page that ends with `• Apples` or `- Apples`, bold or larger than the body text

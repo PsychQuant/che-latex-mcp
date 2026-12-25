@@ -81,23 +81,32 @@ struct PunctScanTests {
     }
 
     // spectra-scenario: punct-check / Marks that open nothing / a macro defined over several lines
-    @Test("A comment environment whose group closes before its end hides nothing", arguments: [
+    @Test("A comment environment in the definition of a macro or an environment hides nothing", arguments: [
         "\\newcommand{\\note}{%\n\\begin{comment}}\n甲,乙\n",
-        "\\newcommand{\\note}{%\n\\begin{comment}\n}甲,乙\n",
+        "\\newcommand*\\note[1][{]}]{%\n\\begin{comment}\n}甲,乙\n",
+        "\\newcommand{\\note}{%\n\\begin{comment}\nx \\\\}\n甲,乙\n",
+        "\\renewcommand{\\note}{%\n\\begin{comment}% {\n}\n甲,乙\n",
         "\\newenvironment{note}{\\par\n\\begin{comment}\n\n}{\\par}甲,乙\n",
-        "\\def\\note{{\\small \\}}\n\\begin{comment}\\}{x}}\n甲,乙\n",
+        "\\newenvironment{note}\n  {\\par}\n  {%\n\\begin{comment}\n}甲,乙\n",
+        "\\NewDocumentCommand{\\note}{O{x} m}{%\n\\begin{comment}\n}甲,乙\n",
+        "\\NewDocumentEnvironment{note}{m}{\\par}{%\n\\begin{comment}\n}甲,乙\n",
+        "\\def\\note#1{{\\small \\}}\n\\begin{comment}\\}{x}}\n甲,乙\n",
+        "\\AtBeginEnvironment{note}{%\n\\begin{comment}}\n甲,乙\n",
     ])
-    func aCommentEnvironmentWhoseGroupClosesBeforeItsEndHidesNothing(definition: String) {
+    func aCommentEnvironmentInTheDefinitionOfAMacroOrAnEnvironmentHidesNothing(definition: String) {
         let source = definition + "\n\\begin{comment}\n註:說明\n\\end{comment}\n例如:乙"
         #expect(found(source).map { $0.suffix(1) } == [",", ":"])
     }
 
-    // spectra-scenario: punct-check / Text that is skipped / a comment environment in a group
-    @Test("A comment environment that ends in its group is skipped, whatever braces it holds outside a group", arguments: [
-        "{\\small\n\\begin{comment}\n註:{說明}\n\n\\end{comment}\n}", "\\begin{comment}\n註:說明}\n\\end{comment}",
+    // spectra-scenario: punct-check / Text that is skipped / braces in a comment environment
+    @Test("The braces in a comment environment mean nothing", arguments: [
+        "註:{說明}\n", "舊 a) } 的", "% } 舊的", "A & B \\\\{\\it c}", "\\verb|}|", "\\}", "{", "\\newcommand{\\x}{",
     ])
-    func aCommentEnvironmentThatEndsInItsGroupIsSkipped(source: String) {
-        #expect(found(source) == [])
+    func theBracesInACommentEnvironmentMeanNothing(content: String) {
+        let comment = "\\begin{comment}\n\(content)\n註:說明\n\\end{comment}\n"
+        #expect(found(comment + "甲,乙").map { $0.suffix(1) } == [","])
+        #expect(found("{\\small\n" + comment + "}甲,乙").map { $0.suffix(1) } == [","])
+        #expect(found("\\newcommand{\\x}[1]{#1}\n{\\small\n" + comment + "}甲,乙").map { $0.suffix(1) } == [","])
     }
 
     // spectra-scenario: punct-check / Text that is skipped / a percent sign in verbatim text
@@ -147,11 +156,11 @@ struct PunctScanTests {
         #expect(found(String(repeating: unit, count: 200_000 / unit.count) + "\n\n甲,乙").count == 1)
     }
 
-    @Test("Many comment environments whose groups close early are read in linear time", .timeLimit(.minutes(1)), arguments: [
-        ("{", "\n\\begin{comment}", "}"), ("", "{\n\\begin{comment}\n}", ""),
+    @Test("Many definitions are read in linear time", .timeLimit(.minutes(1)), arguments: [
+        "\\def\\a{", "\\def\\a", "\\newcommand{\\a}{\n\\begin{comment}}\n", "\\newcommand{\\a}{\n\\begin{comment}\n", "\\newenvironment{a}", "\\newcommand[",
     ])
-    func manyCommentEnvironmentsWhoseGroupsCloseEarlyAreReadInLinearTime(before: String, unit: String, after: String) {
-        let source = before + String(repeating: unit, count: 200_000 / unit.count) + after + "\n甲,乙\n\\end{comment}"
+    func manyDefinitionsAreReadInLinearTime(unit: String) {
+        let source = String(repeating: unit, count: 200_000 / unit.count) + "\n甲,乙\n\\end{comment}"
         #expect(found(source).count == 1)
     }
 

@@ -20,6 +20,18 @@ struct LatexSourceMask {
     /// Commands whose first argument is an address, where `%` and `$` are ordinary characters.
     /// It stands in braces or between two `|`. TikZ has its own `\path`, which goes on with a coordinate or an option.
     static let addressCommands: Set<String> = ["url", "nolinkurl", "path", "href"]
+    /// Commands that define a macro or an environment, or add to one, with the number of their arguments.
+    /// 0 stands for the form of `\def`, whose definition is the next group in braces.
+    static let definitionCommands = [
+        "def": 0, "gdef": 0, "edef": 0, "xdef": 0,
+        "newcommand": 2, "renewcommand": 2, "providecommand": 2, "DeclareRobustCommand": 2,
+        "newrobustcmd": 2, "renewrobustcmd": 2, "providerobustcmd": 2,
+        "newenvironment": 3, "renewenvironment": 3,
+        "NewDocumentCommand": 3, "RenewDocumentCommand": 3, "ProvideDocumentCommand": 3, "DeclareDocumentCommand": 3,
+        "NewDocumentEnvironment": 4, "RenewDocumentEnvironment": 4, "ProvideDocumentEnvironment": 4,
+        "DeclareDocumentEnvironment": 4,
+        "AtBeginEnvironment": 2, "AtEndEnvironment": 2, "BeforeBeginEnvironment": 2, "AfterEndEnvironment": 2,
+    ]
 
     private enum Kind {
         case plain
@@ -71,11 +83,8 @@ struct LatexSourceMask {
     private struct Place {
         /// Environments that have no `\end` in the rest of the source.
         var unclosed: Set<String> = []
-        /// The number of `{` whose `}` has not come yet.
-        var openGroups = 0
-        /// The `}` that ends the group of a `\begin{comment}` before its `\end{comment}`. Up to here, no other
-        /// `\begin{comment}` has its end in its own group.
-        var groupEnd = 0
+        /// The end of the last definition that was found. Before it, `\begin{comment}` is a part of a definition.
+        var definitionEnd = 0
     }
 
     private mutating func readVerbatimAndComments() {
@@ -89,9 +98,7 @@ struct LatexSourceMask {
                 i = end
             case "\\":
                 i = readCommand(at: i, place: &place)
-            case let character:
-                if character == "{" { place.openGroups += 1 }
-                if character == "}" { place.openGroups = max(0, place.openGroups - 1) }
+            default:
                 i += 1
             }
         }
@@ -115,45 +122,72 @@ struct LatexSourceMask {
             mark(afterName..<end, .hidden)
             return end
         }
-        guard name == "begin", let (environment, contentStart) = environmentName(at: afterName) else { return afterName }
-        if environment == "comment" {
-            guard let end = commentEnd(begin: start, contentStart: contentStart, place: &place) else { return afterName }
-            mark(contentStart..<end, .hidden)
-            return end
+        if let groups = Self.definitionCommands[name], start >= place.definitionEnd {
+            place.definitionEnd = definitionEnd(from: afterName, groups: groups)
         }
-        guard Self.verbatimEnvironments.contains(environment), !place.unclosed.contains(environment) else { return afterName }
+        guard name == "begin", let (environment, contentStart) = environmentName(at: afterName) else { return afterName }
+        let isComment = environment == "comment"
+        // Within a line or in a definition, `\begin{comment}` may open nothing.
+        guard isComment ? startsLine(at: start) && start >= place.definitionEnd
+                : Self.verbatimEnvironments.contains(environment),
+              !place.unclosed.contains(environment) else { return afterName }
         guard let end = firstIndex(of: "\\end{\(environment)}", from: contentStart) else {
             place.unclosed.insert(environment)
             return afterName
         }
-        mark(contentStart..<end, .literal)
+        mark(contentStart..<end, isComment ? .hidden : .literal)
         return end
     }
 
-    /// The index of the `\end{comment}` for the `\begin{comment}` at `begin`, or nil when that hides nothing: it stands
-    /// within a line, or the group that holds it ends first, as in the definition of a macro.
-    private func commentEnd(begin: Int, contentStart: Int, place: inout Place) -> Int? {
-        guard startsLine(at: begin), begin >= place.groupEnd, !place.unclosed.contains("comment") else { return nil }
-        let end = Array("\\end{comment}")
-        var inner = 0
-        var i = contentStart
+    /// The index after a definition whose arguments begin at `start`. A definition without its `}` goes on to the end.
+    private func definitionEnd(from start: Int, groups: Int) -> Int {
+        guard groups > 0 else {
+            var i = start
+            while i < min(characters.count, start + 200), characters[i] != "{" { i += characters[i] == "\\" ? 2 : 1 }
+            return i < characters.count && characters[i] == "{" ? groupEnd(at: i) : start
+        }
+        var i = start
+        for _ in 0..<groups {
+            i = skippingBlanks(from: i)
+            if i < characters.count, characters[i] == "*" { i = skippingBlanks(from: i + 1) }
+            while let end = optionsEnd(at: i) { i = skippingBlanks(from: end) }
+            guard i < characters.count else { return i }
+            switch characters[i] {
+            case "{": i = groupEnd(at: i)
+            case "\\": i = commandName(at: i)?.1 ?? i + 2
+            default: return i
+            }
+        }
+        return i
+    }
+
+    /// The index after the group in braces at `start`, across paragraphs. As in TeX, a brace in a comment or after a
+    /// `\` does not count.
+    private func groupEnd(at start: Int) -> Int {
+        var open = 0
+        var i = start
         while i < characters.count {
             switch characters[i] {
-            case "\\":
-                if characters[i...].starts(with: end) { return i }
-                // The brace of `\{` and `\}` is an ordinary character.
-                if i + 1 < characters.count, "{}".contains(characters[i + 1]) { i += 1 }
-            case "{": inner += 1
-            case "}" where inner > 0: inner -= 1
-            case "}" where place.openGroups > 0:
-                place.groupEnd = i
-                return nil
+            case "\\": i += 1
+            case "%": i = endOfLine(from: i)
+            case "{": open += 1
+            case "}":
+                open -= 1
+                if open == 0 { return i + 1 }
             default: break
             }
             i += 1
         }
-        place.unclosed.insert("comment")
-        return nil
+        return characters.count
+    }
+
+    /// The index of the next character that is neither white space nor in a comment.
+    private func skippingBlanks(from start: Int) -> Int {
+        var i = start
+        while i < characters.count, characters[i].isWhitespace || characters[i] == "%" {
+            i = characters[i] == "%" ? endOfLine(from: i) : i + 1
+        }
+        return i
     }
 
     /// The index after `[options]`, `count` arguments in braces, and `{text}` or `|text|`; nil when one is missing.

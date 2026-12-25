@@ -271,40 +271,80 @@ struct LayoutIssueTests {
         #expect(report.section(undecided)?.first?.contains("粗細") == true)
     }
 
-    // spectra-scenario: layout-issues / The last line is a list item / the mark of a beamer list
-    @Test("A bold or larger list item at the bottom of a slide is not a heading", arguments: [11.0, 14])
-    func aBoldOrLargerListItemAtTheBottomOfASlideIsNotAHeading(size: Double) throws {
-        let item: [TestPDF.Item] = [
-            .text(">", y: 80, size: size, font: .marks), .text("The key idea", y: 80, size: size, font: .bold, x: 88),
-        ]
-        let report = try report([numbered(TestPDF.body(20) + item, 1), numbered(TestPDF.body(20), 2)])
+    // spectra-scenario: layout-issues / The last line starts with a mark / marks before headings and list items
+    @Test("A bold or larger last line that starts with a mark is undecided, not a heading and not passed over", arguments: [
+        ("#abcd", "■研究目的"), ("^ABC def", "△ABC 的外心"), ("> gh", "▶ 項目"),
+    ], [11.0, 14])
+    func aBoldOrLargerLastLineThatStartsWithAMarkIsUndecided(line: (String, String), size: Double) throws {
+        let last = TestPDF.Item.text(line.0, y: 80, size: size, font: .marks)
+        let report = try report([numbered(TestPDF.body(20) + [last], 1), numbered(TestPDF.body(20), 2)])
+        #expect(report.section(widow) == nil)
+        #expect(pages(undecided, in: report) == [1])
+        #expect(report.section(undecided)?.first == "- p.1: 「\(line.1)」開頭是項目記號，可能是清單項目，也可能是標題")
+        #expect(!report.contains("✅ 沒有發現明顯排版 issue"))
+    }
+
+    // spectra-scenario: layout-issues / The last line starts with a mark / an ordinary list item
+    @Test("An ordinary list item is not listed, also when its weight is not known or a part of it is bold", arguments: [
+        [TestPDF.Item.text("• Apples", y: 80)], [.text("• Apples", y: 80, font: .missing)], [.text("- Apples", y: 80, font: .missing)],
+        line("• Apples", .bold, "are made up", .regular),
+    ])
+    func anOrdinaryListItemIsNotListed(last: [TestPDF.Item]) throws {
+        let report = try report([numbered(TestPDF.body(20) + last, 1), numbered(TestPDF.body(20), 2)])
         #expect(report.section(widow) == nil)
         #expect(report.section(undecided) == nil)
     }
 
-    // spectra-scenario: layout-issues / The last line is a list item / marks
-    @Test("A line that starts with the mark of a list item is not a heading", arguments: [
-        "▶ Key idea", "▶重點", "•Key idea", "▷ Idea", "◆ 重點", "■重點", "△ Idea", "⋄Idea", "♦Idea", "♢Idea", "⋆ Idea", "★ 重點", "☆ 重點", "∙Idea", "∘ Idea",
-        "→Idea", "⇒ Idea", "⇝Idea", "➔ Idea", "➢ Idea", "➤ Idea", "☞ Idea", "✓ Idea", "✔ Idea", "✗ Idea", "✘ Idea", "❖ Idea", "⊙ Idea", "※ 重點", "» Idea",
-        "・重點", "- Idea", "– Idea", "－ 重點", "* Idea", "∗Idea", "·Idea",
-    ])
-    func aLineThatStartsWithTheMarkOfAListItemIsNotAHeading(text: String) {
-        #expect(!PageLayout.canBeHeading(text))
+    // spectra-scenario: layout-issues / The last line starts with a mark / another mark before type of unknown weight
+    @Test("A last line of unknown weight that starts with a mark other than a bullet is undecided")
+    func aLastLineOfUnknownWeightThatStartsWithAnotherMarkIsUndecided() throws {
+        let last = [TestPDF.Item.text("#", y: 80, font: .marks), .text("Made up", y: 80, font: .missing, x: 88)]
+        let report = try report([numbered(TestPDF.body(20) + last, 1), numbered(TestPDF.body(20), 2)])
+        #expect(pages(undecided, in: report) == [1])
+        #expect(report.section(undecided)?.first?.contains("粗細") == true)
     }
 
-    @Test("A line that starts with another mark, a number or a dash without a space can be a heading", arguments: [
-        "1. Idea", "（1）標題", "(a) Idea", "①標題", "§ 3 Idea", "-5 degrees", "*p-values", "「標題」之後", "“Idea” and more", "α and β", "∑ of parts", "#1 Idea",
+    // spectra-scenario: layout-issues / The last line starts with a mark / a bold or larger bullet
+    @Test("A bold or larger line that starts with a bullet is undecided", arguments: [
+        TestPDF.Item.text("• Apples", y: 80, font: .bold), .text("• Apples", y: 80, size: 14), .text("- Apples", y: 80, font: .bold),
     ])
-    func aLineThatStartsWithAnotherMarkANumberOrADashWithoutASpaceCanBeAHeading(text: String) {
-        #expect(PageLayout.canBeHeading(text))
+    func aBoldOrLargerLineThatStartsWithABulletIsUndecided(last: TestPDF.Item) throws {
+        let report = try report([numbered(TestPDF.body(20) + [last], 1), numbered(TestPDF.body(20), 2)])
+        #expect(report.section(widow) == nil)
+        #expect(pages(undecided, in: report) == [1])
+        #expect(report.section(undecided)?.first?.contains("項目記號") == true)
+    }
+
+    @Test("A heading below bold list items is reported")
+    func aHeadingBelowBoldListItemsIsReported() throws {
+        let page = numbered([.text("• Made up", y: 720, font: .bold), .text("2 Made up heading", y: 80, size: 14, font: .bold)], 1)
+        #expect(try pages(widow, in: report([page, numbered(TestPDF.body(20), 2)])) == [1])
+    }
+
+    // spectra-scenario: layout-issues / The last line starts with a mark / the range of the marks
+    @Test("The marks are those of the named ranges", arguments: [
+        "▶ Key idea", "▶重點", "•Key idea", "▷ Idea", "◆ 重點", "■重點", "△ABC", "⋄Idea", "♦Idea", "♢Idea", "⋆ Idea", "★ 重點", "∙Idea", "∘ Idea",
+        "→Idea", "⇒ Idea", "⇝Idea", "⟶ Idea", "⟹ Idea", "⤷ Idea", "⬤ Idea", "➔ Idea", "➤ Idea", "☞ Idea", "✓ Idea", "✘ Idea", "❖ Idea", "⧫ Idea", "📌 重點",
+        "⊙ Idea", "※ 重點", "» Idea", "・重點", "·Idea", "∗Idea", "- Idea", "– Idea", "－ 重點", "* Idea", "− Idea",
+    ])
+    func theMarksAreThoseOfTheNamedRanges(text: String) {
+        #expect(PageLayout.startsWithListMark(text))
+    }
+
+    @Test("A number, a letter, a bracket or a dash without a space is not a mark", arguments: [
+        "1. Idea", "（1）標題", "(a) Idea", "①標題", "❶標題", "§ 3 Idea", "-5 degrees", "*p-values", "「標題」之後", "“Idea” and more", "α and β", "∑ of parts", "#1 Idea", "",
+    ])
+    func aNumberALetterABracketOrADashWithoutASpaceIsNotAMark(text: String) {
+        #expect(!PageLayout.startsWithListMark(text))
     }
 
     // spectra-scenario: layout-issues / A figure or a table below a heading / a bold row at the bottom of a table
-    @Test("A bold row at the bottom of a table is taken for a heading, and every report says that this happens")
-    func aBoldRowAtTheBottomOfATableIsTakenForAHeadingAndEveryReportSaysThatThisHappens() throws {
+    @Test("A bold row at the bottom of a table is taken for a heading, and every report says that this happens", arguments: [TestPDF.Font.bold, .regular])
+    func aBoldRowAtTheBottomOfATableIsTakenForAHeadingAndEveryReportSaysThatThisHappens(numbers: TestPDF.Font) throws {
         let note = "表格的粗體列"
         let table: [TestPDF.Item] = [
-            .text("Table 1 Caption", y: 126), .text("Alpha 1 2", y: 100, x: 200), .text("Total 3 4", y: 80, font: .bold, x: 200),
+            .text("Table 1 Caption", y: 126), .text("Alpha 1 2", y: 100, x: 200),
+            .text("Total", y: 80, font: .bold, x: 200), .text("3 4", y: 80, font: numbers, x: 240),
         ]
         let report = try report([numbered(TestPDF.body(20) + table, 1), numbered(TestPDF.body(20), 2)])
         #expect(report.section(widow)?.first == "- p.1: 「Total 3 4」")
@@ -358,11 +398,11 @@ struct LayoutIssueTests {
         #expect(pages(undecided, in: report) == [3])
     }
 
-    @Test("The end of a sentence, a list item and a caption cannot be headings", arguments: [
+    @Test("The end of a sentence and a caption cannot be headings", arguments: [
         ("這是一句話。", true), ("這是一句話︒", true), ("「這是一句話。」", true), ("a sentence.)", true),
-        ("第三節 虛構的標題", false), ("Is it a heading?", false), ("標題（附錄）", false), ("• Apples", true), ("圖 3 各組的平均", true), ("Table 2", true), ("表面張力", false),
+        ("第三節 虛構的標題", false), ("Is it a heading?", false), ("標題（附錄）", false), ("圖 3 各組的平均", true), ("Table 2", true), ("表面張力", false),
     ])
-    func theEndOfASentenceAListItemAndACaptionCannotBeHeadings(text: String, isText: Bool) {
+    func theEndOfASentenceAndACaptionCannotBeHeadings(text: String, isText: Bool) {
         #expect(PageLayout.canBeHeading(text) == !isText)
     }
 

@@ -254,15 +254,20 @@ final class PageLayout {
         guard isProminent(last) else {
             guard !isFullLine(last), Self.canBeHeading(last.text), last.size >= 0.93 * body.size
             else { return .fine }
-            if last.weight == .unknown { return .undecided(text: last.text, reason: "字型不在這台機器上，看不出粗細") }
-            if last.weight == .mixed, !body.isBold {
+            let isItem = Self.startsWithBullet(last.text)
+            if last.weight == .unknown, !isItem {
+                return .undecided(text: last.text, reason: "字型不在這台機器上，看不出粗細")
+            }
+            if last.weight == .mixed, !body.isBold, !isItem {
                 return .undecided(text: last.text, reason: "只有一部分是粗體，可能是含數學式的標題")
             }
             return body.isLargerText(last)
                 ? .undecided(text: last.text, reason: "字級比大部分的文字大，但別處的內文也用這個字級") : .fine
         }
 
-        guard above.contains(where: { !isProminent($0) && $0.size >= 0.93 * body.size }) else {
+        guard above.contains(where: {
+            (!isProminent($0) || Self.startsWithListMark($0.text)) && $0.size >= 0.93 * body.size
+        }) else {
             return .undecided(text: last.text, reason: "這一頁沒有內文可以比較")
         }
         if last.bounds.width > 0.95 * body.lineWidth {
@@ -273,6 +278,9 @@ final class PageLayout {
         }
         if PageInk.hasInk(page, from: footerTop, to: last.bounds.minY - 3) {
             return .undecided(text: last.text, reason: "下面還有圖形或底色")
+        }
+        if Self.startsWithListMark(last.text) {
+            return .undecided(text: last.text, reason: "開頭是項目記號，可能是清單項目，也可能是標題")
         }
         return .widowHeading(last.text)
     }
@@ -285,27 +293,40 @@ final class PageLayout {
         return row.size >= 1.07 * body.size || (row.weight == .bold && !body.isBold && row.size >= 0.93 * body.size)
     }
 
-    /// Neither the end of a sentence, nor a list item, nor the caption of a figure or a table.
+    /// Neither the end of a sentence nor the caption of a figure or a table.
     static func canBeHeading(_ text: String) -> Bool {
-        !endsSentence(text) && !startsWithListMark(text)
-            && !text.starts(with: /(圖|表|Figure|Fig\.|Table)\s*\d/)
+        !endsSentence(text) && !text.starts(with: /(圖|表|Figure|Fig\.|Table)\s*\d/)
     }
 
-    /// Bullets, arrows, geometric shapes, stars, ticks and the like. PDFKit often gives no space after them.
-    /// The circled numbers from ❶ on are not among them.
-    private static let listMarks: [ClosedRange<Unicode.Scalar>] = [
+    /// The marks that can stand before a list item: blocks of Unicode, and single marks of blocks that hold more.
+    static let listMarks: [ClosedRange<Unicode.Scalar>] = [
+        "\u{2190}"..."\u{21FF}", // Arrows
+        "\u{25A0}"..."\u{25FF}", // Geometric Shapes
+        "\u{2600}"..."\u{26FF}", // Miscellaneous Symbols
+        "\u{2700}"..."\u{2775}", "\u{2794}"..."\u{27BF}", // Dingbats, without the circled numbers
+        "\u{27F0}"..."\u{27FF}", // Supplemental Arrows-A
+        "\u{2900}"..."\u{297F}", // Supplemental Arrows-B
+        "\u{2980}"..."\u{29FF}", // Miscellaneous Mathematical Symbols-B
+        "\u{2B00}"..."\u{2BFF}", // Miscellaneous Symbols and Arrows
+        "\u{1F300}"..."\u{1FAFF}", // From Miscellaneous Symbols and Pictographs to Symbols and Pictographs Extended-A
         "•"..."‣", "⁃"..."⁃", "·"..."·", "・"..."・", "※"..."※", "»"..."»", "\u{20DD}"..."\u{20DD}",
-        "\u{2190}"..."\u{21FF}", "∗"..."∙", "⊕"..."⊙", "⊲"..."⊵", "⋄"..."⋆",
-        "\u{25A0}"..."\u{2775}", "\u{2794}"..."\u{27BF}", "\u{2B00}"..."\u{2BFF}",
+        "∗"..."∙", "⊕"..."⊙", "⊲"..."⊵", "⋄"..."⋆",
     ]
 
-    /// Two marks in a row, as in `○○大學`, stand for something else. An asterisk or a dash needs a space after it.
-    private static func startsWithListMark(_ text: String) -> Bool {
-        let isMark = { (scalar: Unicode.Scalar) in listMarks.contains { $0.contains(scalar) } }
+    /// Whether the line starts with a mark, or with an asterisk or a dash and a space. PDFKit often gives no space
+    /// after a mark, and some headings start with one, so this does not tell a list item from a heading.
+    static func startsWithListMark(_ text: String) -> Bool {
+        guard let first = text.unicodeScalars.first else { return false }
+        return listMarks.contains { $0.contains(first) } || startsWithBullet(text)
+    }
+
+    /// Whether the line starts with one of the marks LaTeX itself puts before list items. They stand before headings so
+    /// seldom that such a line is listed only when it is known to be bold or larger than the body text.
+    private static func startsWithBullet(_ text: String) -> Bool {
         let start = Array(text.unicodeScalars.prefix(2))
         guard let first = start.first else { return false }
-        if isMark(first) { return start.count == 1 || !isMark(start[1]) }
-        return "*-–—－".unicodeScalars.contains(first) && start.count == 2 && start[1].properties.isWhitespace
+        return "•·∗".unicodeScalars.contains(first)
+            || ("*-–—－−".unicodeScalars.contains(first) && start.count == 2 && start[1].properties.isWhitespace)
     }
 
     /// The last mark before closing quotes and brackets. PDFKit gives some full stops in their vertical form.

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `detect_layout_issues` 的 widow heading 改看頁底（#2）：
   - 扣掉頁首、頁尾與頁碼之後，最後一行是標題（字級比內文大，或整行粗體）就報，並印出標題。
   - 判斷不了的頁面另列「無法判斷」並寫原因，不當成沒有問題。
+  - 粗體或大字、開頭是項目記號（如 `▶`、`■`）的行列為無法判斷：可能是清單項目，也可能是標題。
   - 標題下面接著圖或表的頁面沒有檢查；頁底若是表格的粗體列或圖裡的粗體字，會被報成標題。每一份報告都會寫明。
   - 原本的「首 block ≤ 8 字」改列為「頁首短行」，不再叫 widow heading；`get_page_metrics` 的提示一併改名。兩者都先扣掉頁首再看第一行。
   - `page_range` 不從第 1 頁開始時，以及文件的最後一頁，都會檢查。

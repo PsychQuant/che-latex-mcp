@@ -36,8 +36,8 @@ struct TestPDF {
         case times = "Times-Roman"
         /// Not embedded and on no machine: PDFKit substitutes it, and its weight is lost.
         case missing = "NoSuchTestFont-Bold"
-        /// Its `>` is read as `▶`, the mark beamer puts before a list item.
-        case marks = "Courier"
+        /// Bold. Some of its characters are read as marks and Chinese characters, see `markMap`.
+        case marks = "Courier-Bold"
     }
 
     enum Item {
@@ -107,11 +107,15 @@ struct TestPDF {
         return Data(pdf.utf8)
     }
 
+    /// `>#^` are read as `▶■△`, and `abcdefgh` as `研究目的外心項目`.
     private static let markMap = """
         /CIDInit /ProcSet findresource begin 12 dict begin begincmap
         /CMapName /Marks def /CMapType 2 def
         1 begincodespacerange <00> <FF> endcodespacerange
-        1 beginbfchar <3E> <25B6> endbfchar
+        11 beginbfchar
+        <3E> <25B6> <23> <25A0> <5E> <25B3>
+        <61> <7814> <62> <7A76> <63> <76EE> <64> <7684> <65> <5916> <66> <5FC3> <67> <9805> <68> <76EE>
+        endbfchar
         endcmap CMapName currentdict /CMap defineresource pop end end
         """
 

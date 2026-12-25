@@ -429,8 +429,9 @@ enum PageInk {
         }
         guard drawn else { return true }
 
-        let top = max(0, Int((bounds.maxY - high).rounded(.up)))
-        let bottom = min(height, Int((bounds.maxY - low).rounded(.down)))
+        // Cut to the page before the conversion: a place far outside it does not fit in an `Int`.
+        let top = Int(min(max(bounds.maxY - high, 0), CGFloat(height)).rounded(.up))
+        let bottom = Int(min(max(bounds.maxY - low, 0), CGFloat(height)).rounded(.down))
         var thickness = 0
         for line in top..<max(top, bottom) {
             let hasInk = pixels[(line * width)..<((line + 1) * width)].contains { $0 < 250 }

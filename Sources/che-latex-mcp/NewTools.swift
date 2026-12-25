@@ -189,27 +189,39 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
     result.append("")
 
     let selection = PageSelection(pageRange, pageCount: commonMax, owner: "兩個 PDF 都有的頁").excluding { page in
-        [("before", beforeDoc), ("after", afterDoc)].lazy.compactMap { name, document in
+        let problems = [("before", beforeDoc), ("after", afterDoc)].compactMap { name, document in
             document.page(at: page - 1)?.drawingProblem(scale: comparisonScale).map { "\(name) 裡，\($0)" }
-        }.first
+        }
+        return problems.isEmpty ? nil : problems.joined(separator: "；")
     }
-    result += selection.notes("比較")
-    guard !selection.pages.isEmpty else { return result.joined(separator: "\n") }
+    guard !selection.pages.isEmpty else { return (result + selection.notes("比較")).joined(separator: "\n") }
 
     // Prepare output dir
     if saveDiffImages {
         try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
     }
 
-    var changedPages: [(page: Int, percent: Double, diffPath: String?)] = []
+    var changedPages: [String] = []
+    var failedPages: Set<Int> = []
     for p in selection.pages {
         guard let pBefore = beforeDoc.page(at: p - 1),
               let pAfter  = afterDoc.page(at: p - 1),
               let imgBefore = PDFHelper.renderPage(pBefore, scale: comparisonScale),
               let imgAfter  = PDFHelper.renderPage(pAfter, scale: comparisonScale)
-        else { continue }
+        else {
+            failedPages.insert(p)
+            continue
+        }
+        guard imgBefore.width == imgAfter.width, imgBefore.height == imgAfter.height else {
+            changedPages.append("- p.\(p): 頁面尺寸不同（\(pBefore.sizeText) → \(pAfter.sizeText) pt），沒有逐像素比較")
+            continue
+        }
 
         let (changed, total, diffImg) = ImageDiff.diff(imgBefore, imgAfter, highlight: saveDiffImages)
+        guard changed >= 0 else {
+            failedPages.insert(p)
+            continue
+        }
         guard changed > 0 else { continue }
         let pct = total > 0 ? Double(changed) / Double(total) * 100.0 : 0
         var diffPath: String? = nil
@@ -219,18 +231,18 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
                 diffPath = path
             }
         }
-        changedPages.append((p, pct, diffPath))
+        let line = "- p.\(p): \(String(format: "%.2f", pct))% 像素改變"
+        changedPages.append(line + (diffPath.map { " → `\($0)`" } ?? ""))
     }
 
+    let compared = selection.excluding { failedPages.contains($0) ? "圖畫不出來" : nil }
+    result += compared.notes("比較")
+    guard !compared.pages.isEmpty else { return result.joined(separator: "\n") }
     if changedPages.isEmpty {
-        result.append("✅ \(selection.scope.isEmpty ? "比較範圍內" : selection.scope)無視覺差異")
+        result.append("✅ \(compared.scope.isEmpty ? "比較範圍內" : compared.scope)無視覺差異")
     } else {
         result.append("## 有差異頁面（\(changedPages.count) 頁）\n")
-        for (page, pct, path) in changedPages {
-            var line = "- p.\(page): \(String(format: "%.2f", pct))% 像素改變"
-            if let p = path { line += " → `\(p)`" }
-            result.append(line)
-        }
+        result += changedPages
     }
     return result.joined(separator: "\n")
 }
@@ -283,8 +295,13 @@ func compileChunk(texFragment: String, preamblePath: String?, outputDir: String,
 
     let pdfPath = "\(outputDir)/chunk.pdf"
     guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)),
-          let page = doc.page(at: 0),
-          let img = PDFHelper.renderPage(page, scale: 3.0) else {
+          let page = doc.page(at: 0) else {
+        return "✅ 編譯成功但無法 render：\(pdfPath)"
+    }
+    if let problem = page.drawingProblem(scale: 3) {
+        return "✅ 編譯成功，但沒有輸出 PNG：\(problem)\n- PDF: \(pdfPath)"
+    }
+    guard let img = PDFHelper.renderPage(page, scale: 3) else {
         return "✅ 編譯成功但無法 render：\(pdfPath)"
     }
     let pngPath = "\(outputDir)/chunk.png"
@@ -382,7 +399,7 @@ func extractBlocks(pdfPath: String, pageNumber: Int) -> String {
     for (i, b) in blocks.enumerated() {
         let excerpt = b.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)
             .replacingOccurrences(of: "|", with: "│")
-        result.append("| \(i+1) | \(Int(b.bounds.minX)) | \(Int(b.bounds.minY)) | \(Int(b.bounds.width)) | \(Int(b.bounds.height)) | \(b.charCount) | \(excerpt) |")
+        result.append("| \(i+1) | \(b.bounds.minX.wholeText) | \(b.bounds.minY.wholeText) | \(b.bounds.width.wholeText) | \(b.bounds.height.wholeText) | \(b.charCount) | \(excerpt) |")
     }
     return result.joined(separator: "\n")
 }

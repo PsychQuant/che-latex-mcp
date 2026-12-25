@@ -31,8 +31,9 @@ struct PageSelection {
     /// The selection without the pages for which `problem` gives a reason.
     func excluding(_ problem: (Int) -> String?) -> PageSelection {
         var selection = self
-        selection.excluded = pages.compactMap { page in problem(page).map { (page, $0) } }
-        let gone = Set(selection.excluded.map(\.page))
+        let found = pages.compactMap { page in problem(page).map { (page: page, reason: $0) } }
+        selection.excluded = (excluded + found).sorted { $0.page < $1.page }
+        let gone = Set(found.map(\.page))
         selection.pages = pages.filter { !gone.contains($0) }
         return selection
     }

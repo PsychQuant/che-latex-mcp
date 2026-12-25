@@ -163,6 +163,8 @@ let punctCheckTool = Tool(
 
 // MARK: - compare_pdfs
 
+private let comparisonScale: CGFloat = 1.5
+
 func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, outputDir: String, saveDiffImages: Bool) -> String {
     guard let beforeDoc = PDFDocument(url: URL(fileURLWithPath: beforePdf)) else {
         return "❌ 無法開啟 PDF：\(beforePdf)"
@@ -186,7 +188,11 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
     }
     result.append("")
 
-    let selection = PageSelection(pageRange, pageCount: commonMax, owner: "兩個 PDF 都有的頁")
+    let selection = PageSelection(pageRange, pageCount: commonMax, owner: "兩個 PDF 都有的頁").excluding { page in
+        [("before", beforeDoc), ("after", afterDoc)].lazy.compactMap { name, document in
+            document.page(at: page - 1)?.drawingProblem(scale: comparisonScale).map { "\(name) 裡，\($0)" }
+        }.first
+    }
     result += selection.notes("比較")
     guard !selection.pages.isEmpty else { return result.joined(separator: "\n") }
 
@@ -199,8 +205,8 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
     for p in selection.pages {
         guard let pBefore = beforeDoc.page(at: p - 1),
               let pAfter  = afterDoc.page(at: p - 1),
-              let imgBefore = PDFHelper.renderPage(pBefore, scale: 1.5),
-              let imgAfter  = PDFHelper.renderPage(pAfter, scale: 1.5)
+              let imgBefore = PDFHelper.renderPage(pBefore, scale: comparisonScale),
+              let imgAfter  = PDFHelper.renderPage(pAfter, scale: comparisonScale)
         else { continue }
 
         let (changed, total, diffImg) = ImageDiff.diff(imgBefore, imgAfter, highlight: saveDiffImages)
@@ -298,6 +304,7 @@ func previewRange(pdfPath: String, pageRange: String, outputDir: String, scale: 
     }
     if let reason = doc.unreadableReason { return "❌ 沒有輸出 \(pdfPath)：\(reason)" }
     let selection = PageSelection(pageRange, pageCount: doc.pageCount)
+        .excluding { doc.page(at: $0 - 1)?.drawingProblem(scale: scale) }
     let pages = selection.pages
     var result = ["# 批次截圖（\(pages.count) 頁）"] + selection.notes("輸出")
     guard !pages.isEmpty else { return result.joined(separator: "\n") }
@@ -331,6 +338,7 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
           let page = doc.page(at: pageNumber - 1) else {
         return "❌ 頁碼超出範圍（共 \(doc.pageCount) 頁）"
     }
+    if let problem = page.sizeProblem { return "❌ 沒有分析第 \(pageNumber) 頁：\(problem)" }
     let bounds = page.bounds(for: .mediaBox)
     let blocks = PDFAnalyzer.extractBlocks(from: page)
     let whitespace = PDFAnalyzer.whitespaceRatio(of: page)
@@ -366,6 +374,7 @@ func extractBlocks(pdfPath: String, pageNumber: Int) -> String {
           let page = doc.page(at: pageNumber - 1) else {
         return "❌ 頁碼超出範圍（共 \(doc.pageCount) 頁）"
     }
+    if let problem = page.sizeProblem { return "❌ 沒有分析第 \(pageNumber) 頁：\(problem)" }
     let blocks = PDFAnalyzer.extractBlocks(from: page)
     var result = ["# 第 \(pageNumber) 頁 blocks（\(blocks.count) 個）\n"]
     result.append("| # | x | y | w | h | chars | text |")
@@ -386,6 +395,7 @@ func findOverlaps(pdfPath: String, pageRange: String?, threshold: CGFloat) -> St
     }
     if let reason = doc.unreadableReason { return "❌ 沒有檢查 \(pdfPath)：\(reason)" }
     let selection = PageSelection(pageRange, pageCount: doc.pageCount)
+        .excluding { doc.page(at: $0 - 1)?.sizeProblem }
     var result = ["# block 重疊偵測\n"]
     result.append("threshold = \(threshold) pt²\n")
     result += selection.notes("檢查")
@@ -419,6 +429,7 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
     }
     if let reason = doc.unreadableReason { return "❌ 沒有檢查 \(pdfPath)：\(reason)" }
     let selection = PageSelection(pageRange, pageCount: doc.pageCount)
+        .excluding { doc.page(at: $0 - 1)?.sizeProblem }
     var result = ["# 排版 issue 報告\n"] + selection.notes("檢查")
     guard !selection.pages.isEmpty else { return result.joined(separator: "\n") }
     let layout = PageLayout(document: doc)

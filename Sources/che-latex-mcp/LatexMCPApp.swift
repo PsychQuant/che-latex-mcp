@@ -376,7 +376,8 @@ func getDocumentInfo(projectPath: String, mainFile: String) -> String {
 
         if let page = pdfDoc.page(at: 0) {
             let bounds = page.bounds(for: .mediaBox)
-            result.append("- 頁面尺寸：\(Int(bounds.width)) × \(Int(bounds.height)) pt")
+            result.append("- 頁面尺寸：" + (page.sizeProblem.map { "❌ 第 1 頁：\($0)" }
+                ?? "\(Int(bounds.width)) × \(Int(bounds.height)) pt"))
         }
         result.append("")
     }
@@ -599,36 +600,8 @@ func previewPage(pdfPath: String, pageNumber: Int, outputPath: String?) -> Strin
         return "無法讀取第 \(pageNumber) 頁"
     }
 
-    // 取得頁面尺寸，2x 解析度
-    let bounds = page.bounds(for: .mediaBox)
-    let scale: CGFloat = 2.0
-    let width = Int(bounds.width * scale)
-    let height = Int(bounds.height * scale)
-
-    // 建立 CGContext
-    guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-          let context = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-          ) else {
-        return "無法建立圖形 context"
-    }
-
-    // 設定白色背景
-    context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-
-    // 縮放並繪製 PDF 頁面
-    context.scaleBy(x: scale, y: scale)
-    page.draw(with: .mediaBox, to: context)
-
-    // 建立 CGImage
-    guard let cgImage = context.makeImage() else {
+    if let problem = page.drawingProblem(scale: 2) { return "❌ 沒有輸出第 \(pageNumber) 頁：\(problem)" }
+    guard let cgImage = PDFHelper.renderPage(page, scale: 2) else {
         return "無法建立圖片"
     }
 

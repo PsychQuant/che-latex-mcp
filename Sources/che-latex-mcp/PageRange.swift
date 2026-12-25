@@ -9,8 +9,10 @@ struct PageSelection {
     }
 
     /// Each page once, in the order of the document.
-    let pages: [Int]
+    private(set) var pages: [Int]
     let unused: [UnusedPart]
+    /// The pages the range names that cannot be processed.
+    private(set) var excluded: [(page: Int, reason: String)] = []
 
     /// `range` is nil when the caller gave none, which means every page. `owner` names whose pages these are.
     init(_ range: String?, pageCount: Int, owner: String = "這份 PDF 的頁") {
@@ -24,6 +26,15 @@ struct PageSelection {
         let read = parts.map { Self.read($0, pageCount: pageCount, owner: owner) }
         pages = Set(read.compactMap(\.pages).joined()).sorted()
         unused = zip(parts, read).compactMap { part, read in read.problem.map { UnusedPart(text: part, reason: $0) } }
+    }
+
+    /// The selection without the pages for which `problem` gives a reason.
+    func excluding(_ problem: (Int) -> String?) -> PageSelection {
+        var selection = self
+        selection.excluded = pages.compactMap { page in problem(page).map { (page, $0) } }
+        let gone = Set(selection.excluded.map(\.page))
+        selection.pages = pages.filter { !gone.contains($0) }
+        return selection
     }
 
     private static func read(
@@ -47,18 +58,21 @@ struct PageSelection {
         return Int(digits) ?? .max
     }
 
-    /// What a report says about the range before its findings: nothing when every part was used. `action` is what the
-    /// tool does with a page.
+    /// What a report says about the range before its findings: nothing when every part was used and no page was
+    /// excluded. `action` is what the tool does with a page.
     func notes(_ action: String) -> [String] {
         let list = unused.map { "- 「\($0.text.prefix(40))」：\($0.reason)" }
+        let excludedList = excluded.map { "- 第 \($0.page) 頁：\($0.reason)" }
         if pages.isEmpty {
-            return ["❌ 沒有\(action)任何一頁" + (unused.isEmpty ? "：page_range 是空的" : "")] + list
+            let isEmpty = unused.isEmpty && excluded.isEmpty
+            return ["❌ 沒有\(action)任何一頁" + (isEmpty ? "：page_range 是空的" : "")] + list + excludedList
         }
-        return unused.isEmpty ? [] : ["⚠️ page_range 有 \(unused.count) 段沒有照寫的\(action)："] + list + [""]
+        return (unused.isEmpty ? [] : ["⚠️ page_range 有 \(unused.count) 段沒有照寫的\(action)："] + list + [""])
+            + (excluded.isEmpty ? [] : ["⚠️ 有 \(excluded.count) 頁沒有\(action)："] + excludedList + [""])
     }
 
     /// Stands before the sentence of a report without findings, when it does not speak of the whole range.
-    var scope: String { unused.isEmpty ? "" : "檢查過的頁面" }
+    var scope: String { unused.isEmpty && excluded.isEmpty ? "" : "檢查過的頁面" }
 }
 
 extension PDFDocument {

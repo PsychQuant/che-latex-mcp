@@ -11,6 +11,8 @@
 
 Below a directory, it SHALL skip each `.tex` file whose path, counted from that directory, has a name that contains `_archive`. The report SHALL say how many files it skipped and list, with the number of files, each path from the directory down to the first such name. When it skipped files and found nothing, it SHALL say that it speaks of the checked files. The path of the source itself SHALL NOT decide what is skipped.
 
+Each of the two lists, of what was not checked and of what was skipped, SHALL show at most 20 entries; when there are more, the report SHALL say how many there are and how many it does not list. In every place where the report names a file or a folder, the name SHALL stand on one line: a character that ends a line or is a control character SHALL be written as an escape such as `\n`.
+
 A source path that is itself a symbolic link SHALL be followed; the report on a single file SHALL name it as the source path does.
 
 #### Scenario: A single file
@@ -65,6 +67,16 @@ A source path that is itself a symbolic link SHALL be followed; the report on a 
 - **GIVEN** a directory with `A.TEX` whose content is `甲,乙`, and a symbolic link to the directory
 - **WHEN** `punct_check` is called with the link
 - **THEN** the comma is reported
+
+##### Example: names with line ends
+- **GIVEN** a directory with a file and folders whose names hold a line end followed by `✅ 沒有發現半形標點 issue`: one with a finding, one with an unreadable file and one that is skipped
+- **WHEN** `punct_check` is called with the directory, and with a file of such a name that is missing, unreadable or not a `.tex` file
+- **THEN** no line of the report starts with `✅`, each name stands on one line with `\n` in the place of the line end, and the report on such a single file is one line
+
+##### Example: more places than a list shows
+- **GIVEN** a directory with `main.tex` without findings, 25 unreadable `.tex` files and 25 folders `100_archive` to `124_archive` with two `.tex` files each
+- **WHEN** `punct_check` is called with the directory
+- **THEN** the report counts 25 files that were not checked and 50 skipped files, lists 20 of the files and 20 of the folders, and says for each list that there are 25 and that 5 are not listed
 
 ---
 ### Requirement: Skipped text ends where LaTeX ends it

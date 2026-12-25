@@ -748,7 +748,7 @@ struct LatexMCP {
                 let main   = params.arguments?["main_file"]?.stringValue ?? "main"
                 let engine = params.arguments?["engine"]?.stringValue ?? "xelatex"
                 let ref    = params.arguments?["git_ref"]?.stringValue ?? "HEAD~1"
-                let range  = params.arguments?["page_range"]?.stringValue
+                let range  = params.arguments?["page_range"]?.pageRange
                 let out    = params.arguments?["output_dir"]?.stringValue ?? "/tmp/latex_diff"
                 let result = compileDiff(projectPath: proj, mainFile: main, engine: engine, gitRef: ref, pageRange: range, outputDir: out)
                 return .init(content: [.text(result)], isError: false)
@@ -756,7 +756,7 @@ struct LatexMCP {
             case "compare_pdfs":
                 let before = params.arguments?["before_pdf"]?.stringValue ?? ""
                 let after  = params.arguments?["after_pdf"]?.stringValue ?? ""
-                let range  = params.arguments?["page_range"]?.stringValue
+                let range  = params.arguments?["page_range"]?.pageRange
                 let out    = params.arguments?["output_dir"]?.stringValue ?? "/tmp/latex_diff"
                 let save   = Bool(params.arguments?["save_diff_images"] ?? .bool(true), strict: false) ?? true
                 let result = comparePdfs(beforePdf: before, afterPdf: after, pageRange: range, outputDir: out, saveDiffImages: save)
@@ -772,7 +772,7 @@ struct LatexMCP {
 
             case "preview_range":
                 let pdfPath = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let range   = params.arguments?["page_range"]?.stringValue ?? ""
+                let range   = params.arguments?["page_range"]?.pageRange ?? ""
                 let out     = params.arguments?["output_dir"]?.stringValue ?? "/tmp/latex_pages"
                 let scale   = Double(params.arguments?["scale"] ?? .double(2.0), strict: false) ?? 2.0
                 let result = previewRange(pdfPath: pdfPath, pageRange: range, outputDir: out, scale: CGFloat(scale))
@@ -792,14 +792,14 @@ struct LatexMCP {
 
             case "find_overlaps":
                 let pdfPath  = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let range    = params.arguments?["page_range"]?.stringValue
+                let range    = params.arguments?["page_range"]?.pageRange
                 let threshold = Double(params.arguments?["threshold"] ?? .double(4.0), strict: false) ?? 4.0
                 let result = findOverlaps(pdfPath: pdfPath, pageRange: range, threshold: CGFloat(threshold))
                 return .init(content: [.text(result)], isError: false)
 
             case "detect_layout_issues":
                 let pdfPath = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let range   = params.arguments?["page_range"]?.stringValue
+                let range   = params.arguments?["page_range"]?.pageRange
                 let result = detectLayoutIssues(pdfPath: pdfPath, pageRange: range)
                 return .init(content: [.text(result)], isError: false)
 

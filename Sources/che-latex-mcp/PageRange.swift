@@ -1,4 +1,5 @@
 import Foundation
+import MCP
 import PDFKit
 
 /// The pages of a document that a `page_range` names, and the parts of it that were not used as they are written.
@@ -22,7 +23,8 @@ struct PageSelection {
         let parts = range.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let read = parts.map { Self.read($0, pageCount: pageCount, owner: owner) }
-        pages = Set(read.compactMap(\.pages).joined()).sorted()
+        // A set of ranges: many parts that name the same pages cost no more than their number.
+        pages = read.compactMap(\.pages).reduce(into: IndexSet()) { $0.insert(integersIn: $1) }.map { $0 }
         unused = zip(parts, read).compactMap { part, read in read.problem.map { UnusedPart(text: part, reason: $0) } }
     }
 
@@ -33,24 +35,31 @@ struct PageSelection {
         guard ends.count <= 2, let first = ends[0], let last = ends[ends.count - 1] else {
             return (nil, "不是頁碼，也不是「起頁-終頁」")
         }
-        guard first <= last else { return (nil, "起頁比終頁大") }
-        // Cut to the document before anything counts through the numbers.
-        let low = max(first, 1), high = min(last, pageCount)
-        let isInside = low == first && high == last
-        return (low <= high ? low...high : nil, isInside ? nil : "超出範圍，\(owner)是 1 到 \(pageCount)")
+        // As text, because a number can be larger than any `Int`: the longer one is larger.
+        guard (first.count, first) <= (last.count, last) else { return (nil, "起頁比終頁大") }
+        // Cut to the document before anything counts through the numbers. What does not fit in `Int` is a page that no
+        // document has.
+        let low = Int(first) ?? .max, high = Int(last) ?? .max
+        let isInside = low >= 1 && high <= pageCount
+        let pages = max(low, 1) <= min(high, pageCount) ? max(low, 1)...min(high, pageCount) : nil
+        return (pages, isInside ? nil : "超出範圍，\(owner)是 1 到 \(pageCount)")
     }
 
-    /// A number too large for `Int` is a page that no document has.
-    private static func number(_ text: Substring) -> Int? {
-        let digits = text.trimmingCharacters(in: .whitespaces)
-        guard !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }) else { return nil }
-        return Int(digits) ?? .max
+    /// The digits of a page number without leading zeros.
+    private static func number(_ text: Substring) -> String? {
+        let digits = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // By scalar: a digit with a combining mark is one `Character` that lies between "0" and "9".
+        guard !digits.isEmpty, digits.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) }) else { return nil }
+        let significant = digits.drop { $0 == "0" }
+        return significant.isEmpty ? "0" : String(significant)
     }
 
     /// What a report says about the range before its findings: nothing when every part was used. `action` is what the
     /// tool does with a page.
     func notes(_ action: String) -> [String] {
-        let list = unused.map { "- 「\($0.text.prefix(40))」：\($0.reason)" }
+        let list = ReportList.lines(unused.map { part in
+            "「\(ReportList.oneLine(String(part.text.unicodeScalars.prefix(40))))」：\(part.reason)"
+        }, unit: "段")
         if pages.isEmpty {
             return ["❌ 沒有\(action)任何一頁" + (unused.isEmpty ? "：page_range 是空的" : "")] + list
         }
@@ -59,6 +68,22 @@ struct PageSelection {
 
     /// Stands before the sentence of a report without findings, when it does not speak of the whole range.
     var scope: String { unused.isEmpty ? "" : "檢查過的頁面" }
+}
+
+extension Value {
+    /// This argument as the text of a page range, or nil when the caller gave none. A number is a page, and the elements
+    /// of a list are parts. Any other value becomes text that names no page, so that it is reported and not passed over.
+    var pageRange: String? {
+        switch self {
+        case .null: nil
+        case let .string(text): text
+        case let .int(number): String(number)
+        case let .double(number): Int(exactly: number).map(String.init) ?? String(number)
+        case let .array(parts): parts.map { $0.pageRange ?? "null" }.joined(separator: ",")
+        case let .bool(isTrue): String(isTrue)
+        case .object, .data: "不是文字的值"
+        }
+    }
 }
 
 extension PDFDocument {

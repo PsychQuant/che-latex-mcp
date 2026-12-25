@@ -322,7 +322,33 @@ struct PunctCheckToolTests {
         let report = punctCheck(sourcePath: directory.url.path)
         #expect(!report.contains(clean))
         #expect(report.contains("沒有掃到"))
-        #expect(report.contains("_archive"))
+        #expect(report.section("略過路徑含 _archive 的 .tex 檔（1 個）") == ["- 99_archive（1 個）"])
+    }
+
+    // spectra-scenario: punct-check / A directory / skipped archives
+    @Test("Skipped files are listed whether or not other files were checked", arguments: [
+        ("一切正常。", "✅ 檢查過的 1 個檔案沒有發現半形標點 issue"), ("甲,乙", "總計 1 處（1 個檔案掃過）"),
+    ])
+    func skippedFilesAreListed(main: String, sentence: String) throws {
+        try directory.write(main, to: "main.tex")
+        try directory.write("甲,乙", to: "sub/web_archive/x.tex")
+        try directory.write("甲,乙", to: "sub/web_archive/old/y.tex")
+        try directory.write("甲,乙", to: "sub/old_archive.tex")
+        let report = punctCheck(sourcePath: directory.url.path)
+        #expect(report.contains(sentence))
+        #expect(!report.contains("✅ 沒有發現"))
+        #expect(report.section("略過路徑含 _archive 的 .tex 檔（3 個）") == [
+            "- sub/old_archive.tex（1 個）", "- sub/web_archive（2 個）",
+        ])
+    }
+
+    // spectra-scenario: punct-check / A directory / a directory inside an archive
+    @Test("What the caller asked for is checked, whatever its own name is", arguments: ["99_archive", "99_archive/ch", "99_archive/ch/a.tex"])
+    func whatTheCallerAskedForIsChecked(path: String) throws {
+        try directory.write("甲,乙", to: "99_archive/ch/a.tex")
+        let report = punctCheck(sourcePath: directory.url.appendingPathComponent(path).path)
+        #expect(report.contains("總計 1 處（1 個檔案掃過）"))
+        #expect(!report.contains("略過"))
     }
 
     @Test("A directory where no file could be read is not reported as clean")

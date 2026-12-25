@@ -151,7 +151,7 @@ let boxWarningsTool = Tool(
 
 let punctCheckTool = Tool(
     name: "punct_check",
-    description: "掃 .tex source 找半形標點夾在 CJK 中間（,;:?!()）— 應改全形。不檢查註解、數學式與網址；不是 .tex 或讀不到的檔案會回報沒有檢查",
+    description: "掃 .tex source 找半形標點夾在 CJK 中間（,;:?!()）— 應改全形。不檢查註解、數學式與網址；不是 .tex 或讀不到的檔案會回報沒有檢查；目錄裡路徑含 _archive 的檔案會略過，並在報告列出",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -577,13 +577,13 @@ func punctCheck(sourcePath: String) -> String {
     }
 
     var files = [url]
-    var archived = 0
+    var skipped: [String] = []
     var unchecked: [String] = []
     if isDir.boolValue {
         // A directory given by a symbolic link is walked like any other.
         let found = texFiles(in: url.resolvingSymlinksInPath())
-        files = found.files.filter { !$0.path.contains("_archive") }
-        archived = found.files.count - files.count
+        files = found.files
+        skipped = found.skipped
         unchecked = found.unchecked
     }
 
@@ -614,15 +614,19 @@ func punctCheck(sourcePath: String) -> String {
     if totalIssues > 0 {
         result.append("\n總計 \(totalIssues) 處（\(checked) 個檔案掃過）")
     } else if checked == 0 {
-        result.append("❌ 沒有掃到可以檢查的 .tex 檔" + (archived > 0 ? "（略過路徑含 _archive 的 \(archived) 個）" : ""))
+        result.append("❌ 沒有掃到可以檢查的 .tex 檔")
     } else if unchecked.isEmpty {
-        result.append("✅ 沒有發現半形標點 issue")
+        result.append("✅ \(skipped.isEmpty ? "" : "檢查過的 \(checked) 個檔案")沒有發現半形標點 issue")
     } else {
         result.append("讀得到的 \(checked) 個檔案沒有發現半形標點 issue")
     }
     if !unchecked.isEmpty {
         result.append("\n## ⚠️ 沒有檢查（\(unchecked.count) 個）")
         result += unchecked.map { "- \($0)" }
+    }
+    if !skipped.isEmpty {
+        result.append("\n## ℹ️ 略過路徑含 _archive 的 .tex 檔（\(skipped.count) 個）")
+        result += Dictionary(grouping: skipped) { $0 }.sorted { $0.key < $1.key }.map { "- \($0.key)（\($0.value.count) 個）" }
     }
     return result.joined(separator: "\n")
 }
@@ -633,9 +637,11 @@ private func isDirectory(_ url: URL) -> Bool {
 
 private func isTexFile(_ url: URL) -> Bool { url.pathExtension.lowercased() == "tex" }
 
-/// The `.tex` files under `directory`, and the paths that the walk did not enter, with the reason.
-private func texFiles(in directory: URL) -> (files: [URL], unchecked: [String]) {
+/// The `.tex` files under `directory`; for each one below a name that holds `_archive`, the path down to that name;
+/// and the paths that the walk did not enter, with the reason.
+private func texFiles(in directory: URL) -> (files: [URL], skipped: [String], unchecked: [String]) {
     var files: [URL] = []
+    var skipped: [String] = []
     var unchecked: [String] = []
     let enumerator = FileManager.default.enumerator(
         at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
@@ -643,15 +649,21 @@ private func texFiles(in directory: URL) -> (files: [URL], unchecked: [String]) 
             unchecked.append("\(url.path)（無法讀取）")
             return true
         })
-    while let file = enumerator?.nextObject() as? URL {
+    while let enumerator, let file = enumerator.nextObject() as? URL {
         let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         if values?.isSymbolicLink == true, isDirectory(file.resolvingSymlinksInPath()) {
             unchecked.append("\(file.path)（連結的資料夾，沒有進去）")
         } else if isTexFile(file), values?.isDirectory != true {
-            files.append(file)
+            // Only the names below `directory` count: the caller asked for the directory itself.
+            let names = file.pathComponents.suffix(enumerator.level)
+            if let archive = names.firstIndex(where: { $0.contains("_archive") }) {
+                skipped.append(names[...archive].joined(separator: "/"))
+            } else {
+                files.append(file)
+            }
         }
     }
-    return (files, unchecked)
+    return (files, skipped, unchecked)
 }
 
 // MARK: - compile_diff (git_ref)

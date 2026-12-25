@@ -41,7 +41,7 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 | `extract_blocks` | 抽取頁面所有 text block（bbox + text + char count） |
 | `find_overlaps` | 偵測 block bbox 重疊（字疊／box 重疊 bug） |
 | `detect_layout_issues` | 綜合偵測：留在頁底的標題（widow heading）、頁首短行、整頁留白、頁尾留白、block 重疊 |
-| `punct_check` | 掃 .tex source 找半形標點夾在 CJK 中間（`,;:?!()`）；不檢查註解、數學式與網址，不是 .tex 或讀不到的檔案會回報沒有檢查；給目錄時略過底下路徑含 `_archive` 的檔案，並在報告列出 |
+| `punct_check` | 掃 .tex source 找半形標點夾在 CJK 中間（`,;:?!()`）；不檢查註解、數學式與網址，不是 .tex 或讀不到的檔案會回報沒有檢查；給目錄時略過底下路徑含 `_archive` 的檔案，並在報告列出。沒有檢查與略過的清單各最多列 20 個，並寫出總數 |
 
 `detect_layout_issues` 看每頁扣掉頁首、頁尾與頁碼之後的最後一行。字級比內文大，或整行粗體，就是標題。**標題下面接著圖或表的頁面沒有檢查**：最後一行是圖說、表格的列或圖裡的文字，看不出後面有沒有內文。報告的最後一行也會寫這件事。
 
@@ -76,7 +76,7 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 
 整本掃描要讀每一頁的字型，幾百頁的文件可能要十幾秒以上；改完一部分只想看那幾頁時，用 `page_range`。
 
-`page_range` 寫頁碼或「起頁-終頁」，用逗號分開，例如 `1-10` 或 `5,7,9-12`。`detect_layout_issues`、`find_overlaps`、`preview_range`、`compare_pdfs`、`compile_diff` 的讀法相同：寫錯的、起頁比終頁大的、超出頁數的那幾段，報告會列出來並寫原因，其他段照常處理。一頁都沒有對到，或 PDF 要密碼才能開啟時，回報 ❌ 與原因。
+`page_range` 寫頁碼或「起頁-終頁」，用逗號分開，例如 `1-10` 或 `5,7,9-12`。`detect_layout_issues`、`find_overlaps`、`preview_range`、`compare_pdfs`、`compile_diff` 的讀法相同：寫錯的、起頁比終頁大的、超出頁數的那幾段，報告會列出來並寫原因（最多列 20 段，並寫出總數），其他段照常處理。超出頁數的範圍仍會處理 PDF 裡有的頁：5 頁的 PDF 寫 `4-90`，會處理第 4、5 頁。寫成數字或陣列也可以，例如 `3` 或 `[1, "5-7"]`；其他不是文字的值會回報寫錯。一頁都沒有對到，或 PDF 要密碼才能開啟時，回報 ❌ 與原因。
 
 `comment` 環境的 `\begin{comment}` 要是那一行的第一個內容才會略過。寫在巨集或環境定義裡的不略過；認得的定義指令是 `\def` 一類、`\newcommand`、`\newenvironment`、`\NewDocumentCommand`、`\NewDocumentEnvironment` 與它們的 `renew`、`provide`、`Declare` 寫法，以及 etoolbox 的 `\newrobustcmd`、`\AtBeginEnvironment` 一類。
 

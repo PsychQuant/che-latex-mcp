@@ -76,6 +76,8 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 
 整本掃描要讀每一頁的字型，幾百頁的文件可能要十幾秒以上；改完一部分只想看那幾頁時，用 `page_range`。
 
+`page_range` 寫頁碼或「起頁-終頁」，用逗號分開，例如 `1-10` 或 `5,7,9-12`。`detect_layout_issues`、`find_overlaps`、`preview_range`、`compare_pdfs`、`compile_diff` 的讀法相同：寫錯的、起頁比終頁大的、超出頁數的那幾段，報告會列出來並寫原因，其他段照常處理。一頁都沒有對到，或 PDF 要密碼才能開啟時，回報 ❌ 與原因。
+
 `comment` 環境的 `\begin{comment}` 要是那一行的第一個內容才會略過。寫在巨集或環境定義裡的不略過；認得的定義指令是 `\def` 一類、`\newcommand`、`\newenvironment`、`\NewDocumentCommand`、`\NewDocumentEnvironment` 與它們的 `renew`、`provide`、`Declare` 寫法，以及 etoolbox 的 `\newrobustcmd`、`\AtBeginEnvironment` 一類。
 
 `punct_check` 認得的逐字指令是 `\verb`、`\Verb`、`\spverb`、`\lstinline`、`\mintinline`、`\mint`，以及 `verbatim`、`lstlisting`、`minted` 這類環境。`\url`、`\nolinkurl`、`\path` 的網址只認大括號或兩條直線中間的內容，所以 TikZ 的 `\path` 照一般文字檢查。文件自己定義的逐字指令與環境照一般 LaTeX 讀，裡面的 `%` 會被當成註解。

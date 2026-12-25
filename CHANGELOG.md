@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 原本的「首 block ≤ 8 字」改列為「頁首短行」，不再叫 widow heading；`get_page_metrics` 的提示一併改名。兩者都先扣掉頁首再看第一行。
   - `page_range` 不從第 1 頁開始時，以及文件的最後一頁，都會檢查。
 
+- `page_range` 寫錯時不再讓 server 結束，也不再回報成「沒有發現」（#3）。`detect_layout_issues`、`find_overlaps`、`preview_range`、`compare_pdfs`、`compile_diff` 都適用：
+  - 起頁比終頁大、超出頁數、不是頁碼的那幾段，報告會列出來並寫原因；其他段照常處理。
+  - 一頁都沒有對到時回報 ❌，不顯示 ✅，也不建立輸出資料夾。
+  - 有幾段沒有照寫的檢查時，沒有發現問題的那一句改成「檢查過的頁面…」。
+  - 要密碼才能開啟的 PDF 回報 ❌ 與原因；原本會讓 server 結束，或回報成沒有問題。
+
 ### Internal
 
 - 新增 test target，用 `swift test` 執行；測試用的 .tex 與 PDF 都由測試自己產生。

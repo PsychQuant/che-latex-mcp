@@ -16,7 +16,7 @@ let compileDiffTool = Tool(
             "main_file":    ["type": "string", "description": "主檔案名（預設 main）"],
             "engine":       ["type": "string", "description": "編譯引擎（預設 xelatex）"],
             "git_ref":      ["type": "string", "description": "對照的 git ref（如 HEAD~1, HEAD~3, branch-name），預設 HEAD~1"],
-            "page_range":   ["type": "string", "description": "要比較的頁面範圍；缺省比全部"],
+            "page_range":   ["type": "string", "description": "要比較的頁面範圍（如 1-10 或 5,7,9）；缺省比全部"],
             "output_dir":   ["type": "string", "description": "diff PNG 輸出目錄（缺省 /tmp/latex_diff）"]
         ],
         "required": ["project_path"]
@@ -102,7 +102,7 @@ let findOverlapsTool = Tool(
         "type": "object",
         "properties": [
             "pdf_path":    ["type": "string", "description": "PDF 路徑"],
-            "page_range":  ["type": "string", "description": "要掃描的頁面範圍；缺省整本"],
+            "page_range":  ["type": "string", "description": "要掃描的頁面範圍（如 1-10 或 5,7,9）；缺省整本"],
             "threshold":   ["type": "number", "description": "重疊面積閾值（pt²，預設 4）"]
         ],
         "required": ["pdf_path"]
@@ -116,7 +116,7 @@ let detectLayoutIssuesTool = Tool(
         "type": "object",
         "properties": [
             "pdf_path":   ["type": "string", "description": "PDF 路徑"],
-            "page_range": ["type": "string", "description": "要掃描的頁面範圍；缺省整本"]
+            "page_range": ["type": "string", "description": "要掃描的頁面範圍（如 1-10 或 5,7,9）；缺省整本"]
         ],
         "required": ["pdf_path"]
     ]
@@ -161,29 +161,17 @@ let punctCheckTool = Tool(
     ]
 )
 
-// MARK: - Helpers (local)
-
-private func parsePageRange(_ range: String, max maxPage: Int) -> [Int] {
-    var pages = Set<Int>()
-    for chunk in range.split(separator: ",") {
-        let part = chunk.trimmingCharacters(in: .whitespaces)
-        if let dash = part.firstIndex(of: "-") {
-            let lo = Int(part[..<dash].trimmingCharacters(in: .whitespaces)) ?? 0
-            let hi = Int(part[part.index(after: dash)...].trimmingCharacters(in: .whitespaces)) ?? 0
-            for p in lo...hi where p >= 1 && p <= maxPage { pages.insert(p) }
-        } else if let p = Int(part), p >= 1 && p <= maxPage {
-            pages.insert(p)
-        }
-    }
-    return pages.sorted()
-}
-
 // MARK: - compare_pdfs
 
 func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, outputDir: String, saveDiffImages: Bool) -> String {
-    guard let beforeDoc = PDFDocument(url: URL(fileURLWithPath: beforePdf)),
-          let afterDoc  = PDFDocument(url: URL(fileURLWithPath: afterPdf)) else {
-        return "❌ 無法開啟其中一個 PDF"
+    guard let beforeDoc = PDFDocument(url: URL(fileURLWithPath: beforePdf)) else {
+        return "❌ 無法開啟 PDF：\(beforePdf)"
+    }
+    guard let afterDoc = PDFDocument(url: URL(fileURLWithPath: afterPdf)) else {
+        return "❌ 無法開啟 PDF：\(afterPdf)"
+    }
+    for (path, document) in [(beforePdf, beforeDoc), (afterPdf, afterDoc)] {
+        if let reason = document.unreadableReason { return "❌ 沒有比較 \(path)：\(reason)" }
     }
 
     let beforeCount = beforeDoc.pageCount
@@ -198,13 +186,9 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
     }
     result.append("")
 
-    // Resolve page range
-    let pages: [Int]
-    if let r = pageRange {
-        pages = parsePageRange(r, max: commonMax)
-    } else {
-        pages = Array(1...commonMax)
-    }
+    let selection = PageSelection(pageRange, pageCount: commonMax, owner: "兩個 PDF 都有的頁")
+    result += selection.notes("比較")
+    guard !selection.pages.isEmpty else { return result.joined(separator: "\n") }
 
     // Prepare output dir
     if saveDiffImages {
@@ -212,7 +196,7 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
     }
 
     var changedPages: [(page: Int, percent: Double, diffPath: String?)] = []
-    for p in pages {
+    for p in selection.pages {
         guard let pBefore = beforeDoc.page(at: p - 1),
               let pAfter  = afterDoc.page(at: p - 1),
               let imgBefore = PDFHelper.renderPage(pBefore, scale: 1.5),
@@ -233,7 +217,7 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
     }
 
     if changedPages.isEmpty {
-        result.append("✅ 比較範圍內無視覺差異")
+        result.append("✅ \(selection.scope.isEmpty ? "比較範圍內" : selection.scope)無視覺差異")
     } else {
         result.append("## 有差異頁面（\(changedPages.count) 頁）\n")
         for (page, pct, path) in changedPages {
@@ -312,9 +296,12 @@ func previewRange(pdfPath: String, pageRange: String, outputDir: String, scale: 
     guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)) else {
         return "❌ 無法開啟 PDF：\(pdfPath)"
     }
+    if let reason = doc.unreadableReason { return "❌ 沒有輸出 \(pdfPath)：\(reason)" }
+    let selection = PageSelection(pageRange, pageCount: doc.pageCount)
+    let pages = selection.pages
+    var result = ["# 批次截圖（\(pages.count) 頁）"] + selection.notes("輸出")
+    guard !pages.isEmpty else { return result.joined(separator: "\n") }
     try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
-    let pages = parsePageRange(pageRange, max: doc.pageCount)
-    var result = ["# 批次截圖（\(pages.count) 頁）"]
     var ok = 0
     for p in pages {
         guard let page = doc.page(at: p - 1),
@@ -397,16 +384,14 @@ func findOverlaps(pdfPath: String, pageRange: String?, threshold: CGFloat) -> St
     guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)) else {
         return "❌ 無法開啟 PDF：\(pdfPath)"
     }
-    let pages: [Int]
-    if let r = pageRange {
-        pages = parsePageRange(r, max: doc.pageCount)
-    } else {
-        pages = Array(1...doc.pageCount)
-    }
+    if let reason = doc.unreadableReason { return "❌ 沒有檢查 \(pdfPath)：\(reason)" }
+    let selection = PageSelection(pageRange, pageCount: doc.pageCount)
     var result = ["# block 重疊偵測\n"]
     result.append("threshold = \(threshold) pt²\n")
+    result += selection.notes("檢查")
+    guard !selection.pages.isEmpty else { return result.joined(separator: "\n") }
     var totalFound = 0
-    for p in pages {
+    for p in selection.pages {
         guard let page = doc.page(at: p - 1) else { continue }
         let overlaps = PDFAnalyzer.findOverlappingBlocks(on: page, threshold: threshold)
         if overlaps.isEmpty { continue }
@@ -419,7 +404,7 @@ func findOverlaps(pdfPath: String, pageRange: String?, threshold: CGFloat) -> St
         totalFound += overlaps.count
     }
     if totalFound == 0 {
-        result.append("✅ 無重疊")
+        result.append("✅ \(selection.scope)無重疊")
     } else {
         result.append("\n總計 \(totalFound) 對 block 重疊")
     }
@@ -432,13 +417,10 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
     guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)) else {
         return "❌ 無法開啟 PDF：\(pdfPath)"
     }
-    let pages: [Int]
-    if let r = pageRange {
-        pages = parsePageRange(r, max: doc.pageCount)
-    } else {
-        pages = Array(1...doc.pageCount)
-    }
-    var result = ["# 排版 issue 報告\n"]
+    if let reason = doc.unreadableReason { return "❌ 沒有檢查 \(pdfPath)：\(reason)" }
+    let selection = PageSelection(pageRange, pageCount: doc.pageCount)
+    var result = ["# 排版 issue 報告\n"] + selection.notes("檢查")
+    guard !selection.pages.isEmpty else { return result.joined(separator: "\n") }
     let layout = PageLayout(document: doc)
     var widowHeadings: [(Int, String)] = []
     var undecidedBottoms: [(Int, String?, String)] = []
@@ -447,7 +429,7 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
     var bottomGaps: [(Int, Double)] = []
     var overlapPages: [(Int, Int)] = []
 
-    for p in pages {
+    for p in selection.pages {
         guard let page = doc.page(at: p - 1) else { continue }
         let bounds = page.bounds(for: .mediaBox)
         let blocks = PDFAnalyzer.extractBlocks(from: page)
@@ -482,7 +464,7 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
     }
 
     if widowHeadings.isEmpty && emptyPages.isEmpty && bottomGaps.isEmpty && overlapPages.isEmpty {
-        result.append(undecidedBottoms.isEmpty ? "✅ 沒有發現明顯排版 issue" : "✅ 判斷得了的部分沒有發現明顯排版 issue")
+        result.append("✅ \(selection.scope)\(undecidedBottoms.isEmpty ? "" : "判斷得了的部分")沒有發現明顯排版 issue")
     }
     if !widowHeadings.isEmpty {
         result.append("## ⚠️ widow heading（標題留在頁底，下面沒有內文）")

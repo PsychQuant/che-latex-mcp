@@ -1,4 +1,6 @@
 import Foundation
+import PDFKit
+import Testing
 
 /// A directory of its own for one test, removed when the test ends.
 final class TemporaryDirectory {
@@ -108,6 +110,31 @@ struct TestPDF {
         pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
         return Data(pdf.utf8)
     }
+
+    /// The pages in a PDF that needs a password to open. PDFKit still says how many there are.
+    static func locked(_ pages: [Page]) throws -> Data {
+        let document = try #require(PDFDocument(data: data(pages)))
+        return try #require(document.dataRepresentation(options: [
+            PDFDocumentWriteOption.userPasswordOption: "reader", PDFDocumentWriteOption.ownerPasswordOption: "owner",
+        ]))
+    }
+
+    /// One empty page in a PDF that needs a password to open, with the page tree in an encrypted object stream, as
+    /// `qpdf --object-streams=generate --encrypt` writes it. PDFKit says that it has no pages.
+    static let lockedPageTree = Data(base64Encoded: """
+        JVBERi0xLjYKJb/3ov4KMSAwIG9iago8PCAvUGFnZXMgMyAwIFIgL1R5cGUgL0NhdGFsb2cgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUg
+        L09ialN0bSAvTGVuZ3RoIDExMiAvRmlsdGVyIC9GbGF0ZURlY29kZSAvTiAyIC9GaXJzdCA5ID4+CnN0cmVhbQpedBm6ajMvgqp9fWhtKdRY
+        2CicECVfaBdm35mBNdAGULSp8vJZaKxQ0iBPfLxvnLBC91mZuvWhvatQtlRrn4a6CQc+yKUK2yH/YlZO1SopetWATnIQTWOS6kQr9YIC41B8
+        tDYTwWJLso/GO5h+TOdRZW5kc3RyZWFtCmVuZG9iago1IDAgb2JqCjw8IC9DRiA8PCAvU3RkQ0YgPDwgL0F1dGhFdmVudCAvRG9jT3BlbiAv
+        Q0ZNIC9BRVNWMiAvTGVuZ3RoIDE2ID4+ID4+IC9GaWx0ZXIgL1N0YW5kYXJkIC9MZW5ndGggMTI4IC9PIDwwY2I1ODc0OWM1MzQ2NTY5ZTc2
+        NTkwNmNhZjY0ZTQ0MjlhNGMyMGQ2ZTk5NmZkZWY5NjNlOWI1MDgwZjllMDgzPiAvT0UgPD4gL1AgLTQgL1IgNCAvU3RtRiAvU3RkQ0YgL1N0
+        ckYgL1N0ZENGIC9VIDxlODMzMjUzNDBhYjNlZmJmZTdlNzI3MGI0ZmRkNzMwMzAwMjE0NDY5OTBiOWU0MTE0MDcxYTRkOTEwNDk4NGMxPiAv
+        VUUgPD4gL1YgNCA+PgplbmRvYmoKNiAwIG9iago8PCAvVHlwZSAvWFJlZiAvTGVuZ3RoIDM3IC9GaWx0ZXIgL0ZsYXRlRGVjb2RlIC9EZWNv
+        ZGVQYXJtcyA8PCAvQ29sdW1ucyA0IC9QcmVkaWN0b3IgMTIgPj4gL1cgWyAxIDIgMSBdIC9Sb290IDEgMCBSIC9TaXplIDcgL0lEIFs8ZDY5
+        OTg5Y2JiYWJmZDBlMTIxNmRhMzg3MGM5ODBlNzE+PGQ2OTk4OWNiYmFiZmQwZTEyMTZkYTM4NzBjOTgwZTcxPl0gL0VuY3J5cHQgNSAwIFIg
+        Pj4Kc3RyZWFtCnicY2IAAiZGBn4GJgYGQxDrEIjFwMj0n1HwPxMDoyUDACQIA14KZW5kc3RyZWFtCmVuZG9iagpzdGFydHhyZWYKNTg4CiUl
+        RU9GCg==
+        """, options: .ignoreUnknownCharacters)!
 
     /// `>#^` are read as `▶■△`, and `abcdefgh` as `研究目的外心項目`.
     private static let markMap = """

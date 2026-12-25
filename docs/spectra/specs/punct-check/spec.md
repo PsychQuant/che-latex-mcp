@@ -7,11 +7,11 @@
 ## Requirements
 
 ### Requirement: Files that were not checked are named
-`punct_check` SHALL check only `.tex` files, whatever the case of the extension. For a single file that is not a `.tex` file, or that cannot be read as UTF-8 text, it SHALL return an error and SHALL NOT report the file as clean. For a directory, it SHALL name each `.tex` file it could not read and each folder it did not enter, because it cannot be read or is a symbolic link, and it SHALL say so when it scanned no file.
+`punct_check` SHALL check only `.tex` files, whatever the case of the extension. For a single file that is not a `.tex` file, or that cannot be read as UTF-8 text, it SHALL return an error and SHALL NOT report the file as clean. For a directory, it SHALL count and list the `.tex` files it could not read and the folders it did not enter, because they cannot be read or are symbolic links, and it SHALL say so when it scanned no file.
 
-Below a directory, it SHALL skip each `.tex` file whose path, counted from that directory, has a name that contains `_archive`. The report SHALL say how many files it skipped and list, with the number of files, each path from the directory down to the first such name. When it skipped files and found nothing, it SHALL say that it speaks of the checked files. The path of the source itself SHALL NOT decide what is skipped.
+Below a directory, it SHALL skip each `.tex` file whose path, counted from that directory, has a name that contains `_archive`. The report SHALL say how many files it skipped and list, with the number of files, the paths from the directory down to the first such name. When it skipped files and found nothing, it SHALL say that it speaks of the checked files. The path of the source itself SHALL NOT decide what is skipped.
 
-Each of the two lists, of what was not checked and of what was skipped, SHALL show at most 20 entries; when there are more, the report SHALL say how many there are and how many it does not list. In every place where the report names a file or a folder, the name SHALL stand on one line: a character that ends a line or is a control character SHALL be written as an escape such as `\n`.
+Each of these two lists SHALL show every entry up to 20, and the first 20 when there are more; then the report SHALL say how many there are and how many it does not list. In every place where the report names a file or a folder, the name SHALL stand on one line: a character that ends a line or is a control character SHALL be written as an escape such as `\n`.
 
 A source path that is itself a symbolic link SHALL be followed; the report on a single file SHALL name it as the source path does.
 

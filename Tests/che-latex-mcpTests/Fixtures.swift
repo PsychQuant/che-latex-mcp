@@ -36,6 +36,8 @@ struct TestPDF {
         case times = "Times-Roman"
         /// Not embedded and on no machine: PDFKit substitutes it, and its weight is lost.
         case missing = "NoSuchTestFont-Bold"
+        /// Its `>` is read as `▶`, the mark beamer puts before a list item.
+        case marks = "Courier"
     }
 
     enum Item {
@@ -72,8 +74,11 @@ struct TestPDF {
                 /FontDescriptor << /Type /FontDescriptor /FontName /\(font.rawValue) /Flags 32 /ItalicAngle 0 \
                 /FontBBox [0 -200 1000 800] /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>
                 """
-            objects.append(
-                "<< /Type /Font /Subtype /Type1 /BaseFont /\(font.rawValue) /Encoding /WinAnsiEncoding \(metrics) >>")
+            let toUnicode = font == .marks ? "/ToUnicode \(firstPage + pages.count * 2) 0 R" : ""
+            objects.append("""
+                << /Type /Font /Subtype /Type1 /BaseFont /\(font.rawValue) /Encoding /WinAnsiEncoding \(metrics) \
+                \(toUnicode) >>
+                """)
         }
         for (index, page) in pages.enumerated() {
             let content = page.items.map { stream($0, page: index) }.joined(separator: "\n")
@@ -87,6 +92,7 @@ struct TestPDF {
                 """)
             objects.append("<< /Length \(content.utf8.count) >>\nstream\n\(content)\nendstream")
         }
+        objects.append("<< /Length \(markMap.utf8.count) >>\nstream\n\(markMap)\nendstream")
 
         var pdf = "%PDF-1.4\n"
         var offsets: [Int] = []
@@ -100,6 +106,14 @@ struct TestPDF {
         pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
         return Data(pdf.utf8)
     }
+
+    private static let markMap = """
+        /CIDInit /ProcSet findresource begin 12 dict begin begincmap
+        /CMapName /Marks def /CMapType 2 def
+        1 begincodespacerange <00> <FF> endcodespacerange
+        1 beginbfchar <3E> <25B6> endbfchar
+        endcmap CMapName currentdict /CMap defineresource pop end end
+        """
 
     private static func stream(_ item: Item, page: Int) -> String {
         switch item {

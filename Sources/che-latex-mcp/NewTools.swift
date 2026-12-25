@@ -111,7 +111,7 @@ let findOverlapsTool = Tool(
 
 let detectLayoutIssuesTool = Tool(
     name: "detect_layout_issues",
-    description: "綜合偵測留在頁底的標題（widow heading）、頁首短行、整頁留白、頁尾留白、block 重疊。標題以字級與粗體判斷，判斷不了的頁面另外列出原因。只看每頁最後一行：標題下面接著圖或表的頁面沒有檢查，雙欄版面只看整頁最下面一行",
+    description: "綜合偵測留在頁底的標題（widow heading）、頁首短行、整頁留白、頁尾留白、block 重疊。標題以字級與粗體判斷，判斷不了的頁面另外列出原因。只看每頁最後一行：標題下面接著圖或表的頁面沒有檢查，表格的粗體列會被報成標題，雙欄版面只看整頁最下面一行",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -520,7 +520,7 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
             result.append("- p.\(p): 「\(text)」")
         }
     }
-    result.append("\n（widow heading 只看每頁最後一行；標題下面接著圖或表的頁面沒有檢查，請看 PDF。）")
+    result.append("\n（widow heading 只看每頁最後一行；標題下面接著圖或表的頁面沒有檢查，頁底若是表格的粗體列或圖裡的粗體字，也會被報成標題，請看 PDF。）")
     return result.joined(separator: "\n")
 }
 

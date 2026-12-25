@@ -67,8 +67,19 @@ struct LatexSourceMask {
 
     // MARK: Pass 1 — what each character means
 
-    private mutating func readVerbatimAndComments() {
+    /// What is known of the source at the place that is read.
+    private struct Place {
+        /// Environments that have no `\end` in the rest of the source.
         var unclosed: Set<String> = []
+        /// The number of `{` whose `}` has not come yet.
+        var openGroups = 0
+        /// The `}` that ends the group of a `\begin{comment}` before its `\end{comment}`. Up to here, no other
+        /// `\begin{comment}` has its end in its own group.
+        var groupEnd = 0
+    }
+
+    private mutating func readVerbatimAndComments() {
+        var place = Place()
         var i = 0
         while i < characters.count {
             switch characters[i] {
@@ -77,16 +88,17 @@ struct LatexSourceMask {
                 mark(i..<end, .hidden)
                 i = end
             case "\\":
-                i = readCommand(at: i, unclosed: &unclosed)
-            default:
+                i = readCommand(at: i, place: &place)
+            case let character:
+                if character == "{" { place.openGroups += 1 }
+                if character == "}" { place.openGroups = max(0, place.openGroups - 1) }
                 i += 1
             }
         }
     }
 
-    /// Reads the command at `start` and returns where to go on. `unclosed` holds the environments that have no
-    /// `\end` in the rest of the source.
-    private mutating func readCommand(at start: Int, unclosed: inout Set<String>) -> Int {
+    /// Reads the command at `start` and returns where to go on.
+    private mutating func readCommand(at start: Int, place: inout Place) -> Int {
         guard let (name, afterName) = commandName(at: start) else {
             guard start + 1 < characters.count, !characters[start + 1].isNewline else { return start + 1 }
             kinds[start] = .controlSymbol
@@ -104,16 +116,44 @@ struct LatexSourceMask {
             return end
         }
         guard name == "begin", let (environment, contentStart) = environmentName(at: afterName) else { return afterName }
-        let isComment = environment == "comment"
-        // Within a line, as in the definition of a macro, `\begin{comment}` may open nothing.
-        guard isComment ? startsLine(at: start) : Self.verbatimEnvironments.contains(environment),
-              !unclosed.contains(environment) else { return afterName }
+        if environment == "comment" {
+            guard let end = commentEnd(begin: start, contentStart: contentStart, place: &place) else { return afterName }
+            mark(contentStart..<end, .hidden)
+            return end
+        }
+        guard Self.verbatimEnvironments.contains(environment), !place.unclosed.contains(environment) else { return afterName }
         guard let end = firstIndex(of: "\\end{\(environment)}", from: contentStart) else {
-            unclosed.insert(environment)
+            place.unclosed.insert(environment)
             return afterName
         }
-        mark(contentStart..<end, isComment ? .hidden : .literal)
+        mark(contentStart..<end, .literal)
         return end
+    }
+
+    /// The index of the `\end{comment}` for the `\begin{comment}` at `begin`, or nil when that hides nothing: it stands
+    /// within a line, or the group that holds it ends first, as in the definition of a macro.
+    private func commentEnd(begin: Int, contentStart: Int, place: inout Place) -> Int? {
+        guard startsLine(at: begin), begin >= place.groupEnd, !place.unclosed.contains("comment") else { return nil }
+        let end = Array("\\end{comment}")
+        var inner = 0
+        var i = contentStart
+        while i < characters.count {
+            switch characters[i] {
+            case "\\":
+                if characters[i...].starts(with: end) { return i }
+                // The brace of `\{` and `\}` is an ordinary character.
+                if i + 1 < characters.count, "{}".contains(characters[i + 1]) { i += 1 }
+            case "{": inner += 1
+            case "}" where inner > 0: inner -= 1
+            case "}" where place.openGroups > 0:
+                place.groupEnd = i
+                return nil
+            default: break
+            }
+            i += 1
+        }
+        place.unclosed.insert("comment")
+        return nil
     }
 
     /// The index after `[options]`, `count` arguments in braces, and `{text}` or `|text|`; nil when one is missing.

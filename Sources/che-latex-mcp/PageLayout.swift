@@ -75,8 +75,8 @@ enum PageRowReader {
         let bold = letters.count { $0.weight == .bold }
         let unknown = letters.count { $0.weight == .unknown }
         if bold > 0, bold + unknown == letters.count, bold >= unknown { return .bold }
-        if row.contains(where: { $0.weight == .bold }) { return .mixed }
-        return unknown > 0 ? .unknown : .regular
+        if unknown > 0 { return .unknown }
+        return row.contains { $0.weight == .bold } ? .mixed : .regular
     }
 
     static func mostCommon(_ values: [Double]) -> Double? {
@@ -287,8 +287,25 @@ final class PageLayout {
 
     /// Neither the end of a sentence, nor a list item, nor the caption of a figure or a table.
     static func canBeHeading(_ text: String) -> Bool {
-        !endsSentence(text) && !text.starts(with: /[•◦▪▫●○■□‣►∗*·–—-]\s/)
+        !endsSentence(text) && !startsWithListMark(text)
             && !text.starts(with: /(圖|表|Figure|Fig\.|Table)\s*\d/)
+    }
+
+    /// Bullets, arrows, geometric shapes, stars, ticks and the like. PDFKit often gives no space after them.
+    /// The circled numbers from ❶ on are not among them.
+    private static let listMarks: [ClosedRange<Unicode.Scalar>] = [
+        "•"..."‣", "⁃"..."⁃", "·"..."·", "・"..."・", "※"..."※", "»"..."»", "\u{20DD}"..."\u{20DD}",
+        "\u{2190}"..."\u{21FF}", "∗"..."∙", "⊕"..."⊙", "⊲"..."⊵", "⋄"..."⋆",
+        "\u{25A0}"..."\u{2775}", "\u{2794}"..."\u{27BF}", "\u{2B00}"..."\u{2BFF}",
+    ]
+
+    /// Two marks in a row, as in `○○大學`, stand for something else. An asterisk or a dash needs a space after it.
+    private static func startsWithListMark(_ text: String) -> Bool {
+        let isMark = { (scalar: Unicode.Scalar) in listMarks.contains { $0.contains(scalar) } }
+        let start = Array(text.unicodeScalars.prefix(2))
+        guard let first = start.first else { return false }
+        if isMark(first) { return start.count == 1 || !isMark(start[1]) }
+        return "*-–—－".unicodeScalars.contains(first) && start.count == 2 && start[1].properties.isWhitespace
     }
 
     /// The last mark before closing quotes and brackets. PDFKit gives some full stops in their vertical form.

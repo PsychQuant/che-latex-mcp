@@ -233,6 +233,7 @@ struct LayoutIssueTests {
         (line("2.1 of", .bold, "a much longer regular part", .regular), "一部分是粗體"),
         (line("2.1.3", .bold, "n", .regular), "一部分是粗體"),
         (line("Made up", .missing, "a much longer part in a font that is here", .times), "粗細"),
+        (line("2.1 of", .bold, "a much longer part in a lost font", .missing), "粗細"),
     ])
     func aShortLastLineThatIsBoldInPartOrWhoseWeightIsKnownInPartIsUndecided(last: [TestPDF.Item], reason: String) throws {
         let report = try report([.init(items: TestPDF.body(20) + last), .init(items: TestPDF.body(30))])
@@ -255,6 +256,60 @@ struct LayoutIssueTests {
         let body = { (top: Double) in (0..<20).map { TestPDF.Item.text(TestPDF.bodyLine, y: top - Double($0) * 14, font: .bold) } }
         let report = try report([.init(items: body(700) + Self.line("an end without", .bold, "n", .regular)), .init(items: body(690))])
         #expect(report.section(undecided) == nil)
+    }
+
+    // spectra-scenario: layout-issues / The data does not settle it / a line of unknown weight in a document whose text is bold
+    @Test("In a document whose text is bold, a line with letters of unknown weight is listed", arguments: [
+        line("Ma", .bold, "a much longer part in a lost font", .missing),
+        line("Ma", .bold, "a much longer part in a lost font", .missing) + [.text("n", y: 80, font: .times, x: 60)],
+    ])
+    func inADocumentWhoseTextIsBoldALineWithLettersOfUnknownWeightIsListed(last: [TestPDF.Item]) throws {
+        let body = { (top: Double) in (0..<20).map { TestPDF.Item.text(TestPDF.bodyLine, y: top - Double($0) * 14, font: .bold) } }
+        let report = try report([.init(items: body(700) + last), .init(items: body(690))])
+        #expect(report.section(widow) == nil)
+        #expect(pages(undecided, in: report) == [1])
+        #expect(report.section(undecided)?.first?.contains("粗細") == true)
+    }
+
+    // spectra-scenario: layout-issues / The last line is a list item / the mark of a beamer list
+    @Test("A bold or larger list item at the bottom of a slide is not a heading", arguments: [11.0, 14])
+    func aBoldOrLargerListItemAtTheBottomOfASlideIsNotAHeading(size: Double) throws {
+        let item: [TestPDF.Item] = [
+            .text(">", y: 80, size: size, font: .marks), .text("The key idea", y: 80, size: size, font: .bold, x: 88),
+        ]
+        let report = try report([numbered(TestPDF.body(20) + item, 1), numbered(TestPDF.body(20), 2)])
+        #expect(report.section(widow) == nil)
+        #expect(report.section(undecided) == nil)
+    }
+
+    // spectra-scenario: layout-issues / The last line is a list item / marks
+    @Test("A line that starts with the mark of a list item is not a heading", arguments: [
+        "▶ Key idea", "▶重點", "•Key idea", "▷ Idea", "◆ 重點", "■重點", "△ Idea", "⋄Idea", "♦Idea", "♢Idea", "⋆ Idea", "★ 重點", "☆ 重點", "∙Idea", "∘ Idea",
+        "→Idea", "⇒ Idea", "⇝Idea", "➔ Idea", "➢ Idea", "➤ Idea", "☞ Idea", "✓ Idea", "✔ Idea", "✗ Idea", "✘ Idea", "❖ Idea", "⊙ Idea", "※ 重點", "» Idea",
+        "・重點", "- Idea", "– Idea", "－ 重點", "* Idea", "∗Idea", "·Idea",
+    ])
+    func aLineThatStartsWithTheMarkOfAListItemIsNotAHeading(text: String) {
+        #expect(!PageLayout.canBeHeading(text))
+    }
+
+    @Test("A line that starts with another mark, a number or a dash without a space can be a heading", arguments: [
+        "1. Idea", "（1）標題", "(a) Idea", "①標題", "§ 3 Idea", "-5 degrees", "*p-values", "「標題」之後", "“Idea” and more", "α and β", "∑ of parts", "#1 Idea",
+    ])
+    func aLineThatStartsWithAnotherMarkANumberOrADashWithoutASpaceCanBeAHeading(text: String) {
+        #expect(PageLayout.canBeHeading(text))
+    }
+
+    // spectra-scenario: layout-issues / A figure or a table below a heading / a bold row at the bottom of a table
+    @Test("A bold row at the bottom of a table is taken for a heading, and every report says that this happens")
+    func aBoldRowAtTheBottomOfATableIsTakenForAHeadingAndEveryReportSaysThatThisHappens() throws {
+        let note = "表格的粗體列"
+        let table: [TestPDF.Item] = [
+            .text("Table 1 Caption", y: 126), .text("Alpha 1 2", y: 100, x: 200), .text("Total 3 4", y: 80, font: .bold, x: 200),
+        ]
+        let report = try report([numbered(TestPDF.body(20) + table, 1), numbered(TestPDF.body(20), 2)])
+        #expect(report.section(widow)?.first == "- p.1: 「Total 3 4」")
+        #expect(report.components(separatedBy: note).count == 2)
+        #expect(try self.report(document(3, headingAt: [])).components(separatedBy: note).count == 2)
     }
 
     private static let notChecked = "標題下面接著圖或表的頁面沒有檢查"

@@ -80,6 +80,26 @@ struct PunctScanTests {
         #expect(found("甲 \\begin{comment} 註:說明 \\end{comment}") == ["1::"])
     }
 
+    // spectra-scenario: punct-check / Marks that open nothing / a macro defined over several lines
+    @Test("A comment environment whose group closes before its end hides nothing", arguments: [
+        "\\newcommand{\\note}{%\n\\begin{comment}}\n甲,乙\n",
+        "\\newcommand{\\note}{%\n\\begin{comment}\n}甲,乙\n",
+        "\\newenvironment{note}{\\par\n\\begin{comment}\n\n}{\\par}甲,乙\n",
+        "\\def\\note{{\\small \\}}\n\\begin{comment}\\}{x}}\n甲,乙\n",
+    ])
+    func aCommentEnvironmentWhoseGroupClosesBeforeItsEndHidesNothing(definition: String) {
+        let source = definition + "\n\\begin{comment}\n註:說明\n\\end{comment}\n例如:乙"
+        #expect(found(source).map { $0.suffix(1) } == [",", ":"])
+    }
+
+    // spectra-scenario: punct-check / Text that is skipped / a comment environment in a group
+    @Test("A comment environment that ends in its group is skipped, whatever braces it holds outside a group", arguments: [
+        "{\\small\n\\begin{comment}\n註:{說明}\n\n\\end{comment}\n}", "\\begin{comment}\n註:說明}\n\\end{comment}",
+    ])
+    func aCommentEnvironmentThatEndsInItsGroupIsSkipped(source: String) {
+        #expect(found(source) == [])
+    }
+
     // spectra-scenario: punct-check / Text that is skipped / a percent sign in verbatim text
     @Test("A percent sign in verbatim text or an address is not a comment", arguments: [
         "\\verb|%|", "\\verb*|%|", "\\Verb|%|", "\\Verb[x=1]{%}", "\\spverb|%|", "\\lstinline|%|", "\\lstinline{a = {b} % c}",
@@ -125,6 +145,14 @@ struct PunctScanTests {
     ])
     func theTimeForALongSourceDoesNotGrowWithTheSquareOfItsLength(unit: String) {
         #expect(found(String(repeating: unit, count: 200_000 / unit.count) + "\n\n甲,乙").count == 1)
+    }
+
+    @Test("Many comment environments whose groups close early are read in linear time", .timeLimit(.minutes(1)), arguments: [
+        ("{", "\n\\begin{comment}", "}"), ("", "{\n\\begin{comment}\n}", ""),
+    ])
+    func manyCommentEnvironmentsWhoseGroupsCloseEarlyAreReadInLinearTime(before: String, unit: String, after: String) {
+        let source = before + String(repeating: unit, count: 200_000 / unit.count) + after + "\n甲,乙\n\\end{comment}"
+        #expect(found(source).count == 1)
     }
 
     // spectra-scenario: punct-check / Text that is skipped / text after skipped text

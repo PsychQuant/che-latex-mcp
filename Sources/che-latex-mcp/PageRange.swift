@@ -78,10 +78,13 @@ extension Value {
         case .null: nil
         case let .string(text): text
         case let .int(number): String(number)
-        case let .double(number): Int(exactly: number).map(String.init) ?? String(number)
+        // A whole number too large for `Int` arrives here, and is written without an exponent.
+        case let .double(number): number == number.rounded() ? String(format: "%.0f", number) : String(number)
         case let .array(parts): parts.map { $0.pageRange ?? "null" }.joined(separator: ",")
         case let .bool(isTrue): String(isTrue)
-        case .object, .data: "不是文字的值"
+        case .object: "不是文字的值"
+        // The library reads a text such as "data:,5" as data, and the text itself is gone.
+        case .data: "data:"
         }
     }
 }

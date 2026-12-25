@@ -171,7 +171,7 @@ struct PageRangeTests {
     // spectra-scenario: page-range / A range that is not text / values and their parts
     @Test("A range that is not text is read as numbers or listed, not passed over", arguments: [
         (.int(2), [2], []), (.double(2), [2], []), (.array([1, 4]), [1, 4], []), (.array(["1-2", 5]), [1, 2, 5], []),
-        (.int(-1), [], ["-1"]), (.double(1.5), [], ["1.5"]), (.bool(true), [], ["true"]), (.array([1, nil]), [1], ["null"]),
+        (.int(-1), [], ["-1"]), (.double(1.5), [], ["1.5"]), (.double(1e20), [], ["100000000000000000000"]), (.bool(true), [], ["true"]), (.array([1, nil]), [1], ["null"]),
         (.object(["from": 1]), [], ["不是文字的值"]), (.array([]), [], []), (.string("3"), [3], []),
     ] as [(Value, [Int], [String])])
     func aRangeThatIsNotTextIsReadAsNumbersOrListed(value: Value, pages: [Int], listed: [String]) throws {
@@ -179,6 +179,34 @@ struct PageRangeTests {
         #expect(selection.pages == pages)
         #expect(selection.unused.map(\.text) == listed)
         #expect(Value.null.pageRange == nil)
+    }
+
+    /// Values as a client sends them: `text` is what the report lists, or nil when page 2 of five is all that is processed.
+    @Test("Every tool reads the value a client sends", arguments: [
+        (2, nil), ([2], nil), (1e20, "「100000000000000000000」：超出範圍"), (true, "「true」"), (["from": 1], "「不是文字的值」"),
+        ("data:,5", "「data:」"), ([], "page_range 是空的"),
+    ] as [(Value, String?)])
+    func everyToolReadsTheValueAClientSends(value: Value, text: String?) async throws {
+        let files = try pdfs(5)
+        let server = await LatexMCP.makeServer()
+        let client = Client(name: "test", version: "1")
+        let (clientSide, serverSide) = await InMemoryTransport.createConnectedPair()
+        try await server.start(transport: serverSide)
+        _ = try await client.connect(transport: clientSide)
+        // `compile_diff` is not here, because it needs a repository and an installed LaTeX.
+        for (tool, arguments) in [
+            ("detect_layout_issues", ["pdf_path": .string(files.after)]),
+            ("find_overlaps", ["pdf_path": .string(files.after)]),
+            ("compare_pdfs", ["before_pdf": .string(files.before), "after_pdf": .string(files.after), "output_dir": .string(output)]),
+            ("preview_range", ["pdf_path": .string(files.after), "output_dir": .string(output), "scale": 0.2]),
+        ] as [(String, [String: Value])] {
+            let answer = try await client.callTool(name: tool, arguments: arguments.merging(["page_range": value]) { $1 })
+            guard case let .text(report, _, _)? = answer.content.first else { Issue.record("no text from \(tool)"); continue }
+            #expect(pages(in: report) == (text == nil ? [2] : []), "\(tool)")
+            if let text { #expect(report.contains("❌") && report.contains(text), "\(tool): \(report)") }
+        }
+        await client.disconnect()
+        await server.stop()
     }
 
     // MARK: A report says that no page was processed

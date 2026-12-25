@@ -659,6 +659,13 @@ func previewPage(pdfPath: String, pageNumber: Int, outputPath: String?) -> Strin
 @main
 struct LatexMCP {
     static func main() async throws {
+        let server = await makeServer()
+        try await server.start(transport: StdioTransport())
+        await server.waitUntilCompleted()
+    }
+
+    /// The server with its tools, before it is connected.
+    static func makeServer() async -> Server {
         let server = Server(
             name: "che-latex-mcp",
             version: "0.5.0",
@@ -849,8 +856,6 @@ struct LatexMCP {
             }
         }
 
-        let transport = StdioTransport()
-        try await server.start(transport: transport)
-        await server.waitUntilCompleted()
+        return server
     }
 }

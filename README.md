@@ -41,7 +41,7 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 | `extract_blocks` | 抽取頁面所有 text block（bbox + text + char count） |
 | `find_overlaps` | 偵測 block bbox 重疊（字疊／box 重疊 bug） |
 | `detect_layout_issues` | 綜合偵測：留在頁底的標題（widow heading）、頁首短行、整頁留白、頁尾留白、block 重疊 |
-| `punct_check` | 掃 .tex source 找半形標點夾在 CJK 中間（`,;:?!()`）；不檢查註解、數學式與網址，不是 .tex 或讀不到的檔案會回報沒有檢查 |
+| `punct_check` | 掃 .tex source 找半形標點夾在 CJK 中間（`,;:?!()`）；不檢查註解、數學式與網址，不是 .tex 或讀不到的檔案會回報沒有檢查；給目錄時略過底下路徑含 `_archive` 的檔案，並在報告列出 |
 
 `detect_layout_issues` 看每頁扣掉頁首、頁尾與頁碼之後的最後一行。字級比內文大，或整行粗體，就是標題。**標題下面接著圖或表的頁面沒有檢查**：最後一行是圖說、表格的列或圖裡的文字，看不出後面有沒有內文。報告的最後一行也會寫這件事。
 

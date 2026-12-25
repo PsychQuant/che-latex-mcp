@@ -7,7 +7,11 @@
 ## Requirements
 
 ### Requirement: Files that were not checked are named
-`punct_check` SHALL check only `.tex` files, whatever the case of the extension. For a single file that is not a `.tex` file, or that cannot be read as UTF-8 text, it SHALL return an error and SHALL NOT report the file as clean. For a directory, it SHALL name each `.tex` file it could not read and each folder it did not enter, because it cannot be read or is a symbolic link, and it SHALL say so when it scanned no file. A source path that is itself a symbolic link SHALL be followed; the report on a single file SHALL name it as the source path does.
+`punct_check` SHALL check only `.tex` files, whatever the case of the extension. For a single file that is not a `.tex` file, or that cannot be read as UTF-8 text, it SHALL return an error and SHALL NOT report the file as clean. For a directory, it SHALL name each `.tex` file it could not read and each folder it did not enter, because it cannot be read or is a symbolic link, and it SHALL say so when it scanned no file.
+
+Below a directory, it SHALL skip each `.tex` file whose path, counted from that directory, has a name that contains `_archive`. The report SHALL say how many files it skipped and list, with the number of files, each path from the directory down to the first such name. When it skipped files and found nothing, it SHALL say that it speaks of the checked files. The path of the source itself SHALL NOT decide what is skipped.
+
+A source path that is itself a symbolic link SHALL be followed; the report on a single file SHALL name it as the source path does.
 
 #### Scenario: A single file
 - **WHEN** the source path is one file
@@ -30,7 +34,7 @@
 
 #### Scenario: A directory
 - **WHEN** the source path is a directory
-- **THEN** the report covers the `.tex` files below it and names those it could not read
+- **THEN** the report covers the `.tex` files below it, names those it could not read, and lists those it skipped
 
 ##### Example: one unreadable file
 - **GIVEN** `good.tex` without findings and `sub/bad.tex` that is not UTF-8
@@ -40,7 +44,17 @@
 ##### Example: no LaTeX source
 - **GIVEN** a directory with `notes.md` and `99_archive/old.tex`
 - **WHEN** `punct_check` is called with the directory
-- **THEN** the report says that no file was scanned
+- **THEN** the report says that no file was scanned, and lists `99_archive` with one skipped file
+
+##### Example: skipped archives
+- **GIVEN** a directory with `main.tex`, `sub/web_archive/x.tex`, `sub/web_archive/old/y.tex` and `sub/old_archive.tex`
+- **WHEN** `punct_check` is called with the directory
+- **THEN** the report on `main.tex`, with or without findings, lists three skipped files: two in `sub/web_archive` and one as `sub/old_archive.tex`, and a report without findings says that the one checked file has none
+
+##### Example: a directory inside an archive
+- **GIVEN** `99_archive/ch/a.tex` whose content is `甲,乙`
+- **WHEN** `punct_check` is called with `99_archive`, `99_archive/ch` or the file
+- **THEN** the comma is reported and no file is listed as skipped
 
 ##### Example: folders that were not entered
 - **GIVEN** a directory with `good.tex` without findings, a folder `closed` without read permission and a symbolic link `linked` to another folder

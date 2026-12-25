@@ -71,7 +71,7 @@ let previewRangeTool = Tool(
 
 let getPageMetricsTool = Tool(
     name: "get_page_metrics",
-    description: "回傳指定頁面的 layout 數據：尺寸、留白比例、字數、block 數、是否有 widow/orphan 風險",
+    description: "回傳指定頁面的 layout 數據：尺寸、留白比例、字數、block 數、頁首短行",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -111,7 +111,7 @@ let findOverlapsTool = Tool(
 
 let detectLayoutIssuesTool = Tool(
     name: "detect_layout_issues",
-    description: "綜合偵測 widow heading / orphan label / empty page / overlap / 字體 ghost 等視覺 bug",
+    description: "綜合偵測留在頁底的標題（widow heading）、頁首短行、整頁留白、頁尾留白、block 重疊。標題以字級與粗體判斷，判斷不了的頁面另外列出原因。只看每頁最後一行：標題下面接著圖或表的頁面沒有檢查，表格的粗體列會被報成標題，雙欄版面只看整頁最下面一行",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -151,7 +151,7 @@ let boxWarningsTool = Tool(
 
 let punctCheckTool = Tool(
     name: "punct_check",
-    description: "掃 .tex source 找半形標點夾在 CJK 中間（,;:?!()）— 應改全形",
+    description: "掃 .tex source 找半形標點夾在 CJK 中間（,;:?!()）— 應改全形。不檢查註解、數學式與網址；不是 .tex 或讀不到的檔案會回報沒有檢查",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -349,8 +349,8 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
     let whitespace = PDFAnalyzer.whitespaceRatio(of: page)
     let totalChars = blocks.reduce(0) { $0 + $1.charCount }
 
-    // widow heading heuristic: first block on page is very short (≤ 8 chars), implies a stray heading
-    let firstBlockShort: Bool = blocks.first.map { $0.text.trimmingCharacters(in: .whitespaces).count <= 8 } ?? false
+    // short first line (≤ 8 chars) under the running header: a short heading, or the last line of a paragraph
+    let firstLineShort = PageLayout(document: doc).shortFirstLine(page: pageNumber) != nil
 
     // empty-bottom heuristic: last block ends in upper 60% of page
     let lastBlockY: Double = blocks.last.map { Double($0.bounds.minY) } ?? Double(bounds.height)
@@ -363,7 +363,7 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
     result.append("- 留白比例：\(String(format: "%.1f", whitespace * 100))%")
     result.append("- 首 block 字數：\(blocks.first?.charCount ?? 0)")
     result.append("- 末 block 距離頁底：\(String(format: "%.1f", emptyBottomRatio * 100))% （越高代表頁底空白越多）")
-    if firstBlockShort { result.append("- ⚠️ 首 block 很短（疑似 widow heading）") }
+    if firstLineShort { result.append("- ℹ️ 頁首短行（≤ 8 字，不一定是問題；標題是否留在頁底請用 detect_layout_issues）") }
     if emptyBottomRatio > 0.3 { result.append("- ⚠️ 頁底大量留白（可能不必要的 \\clearpage 或 widow 推下頁）") }
     if whitespace > 0.55 { result.append("- ⚠️ 整頁留白超過 55%（疑似 \\clearpage 過度使用）") }
     return result.joined(separator: "\n")
@@ -439,7 +439,10 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
         pages = Array(1...doc.pageCount)
     }
     var result = ["# 排版 issue 報告\n"]
-    var widowHeadings: [Int] = []
+    let layout = PageLayout(document: doc)
+    var widowHeadings: [(Int, String)] = []
+    var undecidedBottoms: [(Int, String?, String)] = []
+    var shortFirstLines: [(Int, String)] = []
     var emptyPages: [(Int, Double)] = []
     var bottomGaps: [(Int, Double)] = []
     var overlapPages: [(Int, Int)] = []
@@ -461,13 +464,15 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
             }
         }
 
-        // widow heading：頁首第一 block 很短（≤ 8 字），且後面跟著大空白
-        if let first = blocks.first {
-            let charCount = first.text.trimmingCharacters(in: .whitespacesAndNewlines).count
-            if charCount <= 8 && p < pages.count {
-                widowHeadings.append(p)
-            }
+        // widow heading：頁尾以上的最後一行是標題，內文在下一頁
+        switch layout.bottom(page: p) {
+        case .fine: break
+        case let .widowHeading(text): widowHeadings.append((p, text))
+        case let .undecided(text, reason): undecidedBottoms.append((p, text, reason))
         }
+
+        // 頁首短行：頁首以下的第一行 ≤ 8 字
+        if let text = layout.shortFirstLine(page: p) { shortFirstLines.append((p, text)) }
 
         // 同頁 block 重疊
         let overlaps = PDFAnalyzer.findOverlappingBlocks(on: page, threshold: 4.0)
@@ -477,11 +482,13 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
     }
 
     if widowHeadings.isEmpty && emptyPages.isEmpty && bottomGaps.isEmpty && overlapPages.isEmpty {
-        result.append("✅ 沒有發現明顯排版 issue")
+        result.append(undecidedBottoms.isEmpty ? "✅ 沒有發現明顯排版 issue" : "✅ 判斷得了的部分沒有發現明顯排版 issue")
     }
     if !widowHeadings.isEmpty {
-        result.append("## ⚠️ 疑似 widow heading（首 block ≤ 8 字）")
-        result.append("頁面：\(widowHeadings.map(String.init).joined(separator: ", "))")
+        result.append("## ⚠️ widow heading（標題留在頁底，下面沒有內文）")
+        for (p, text) in widowHeadings {
+            result.append("- p.\(p): 「\(text.prefix(40))」")
+        }
     }
     if !emptyPages.isEmpty {
         result.append("\n## ⚠️ 整頁留白 > 55%（可能過度 \\clearpage）")
@@ -501,6 +508,19 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
             result.append("- p.\(p): \(n) 對重疊")
         }
     }
+    if !undecidedBottoms.isEmpty {
+        result.append("\n## ℹ️ 無法判斷頁底是不是標題（請看 PDF）")
+        for (p, text, reason) in undecidedBottoms {
+            result.append("- p.\(p): \(text.map { "「\($0.prefix(40))」" } ?? "")\(reason)")
+        }
+    }
+    if !shortFirstLines.isEmpty {
+        result.append("\n## ℹ️ 頁首短行（≤ 8 字，可能是短標題或段落的最後一行，不一定是問題）")
+        for (p, text) in shortFirstLines {
+            result.append("- p.\(p): 「\(text)」")
+        }
+    }
+    result.append("\n（widow heading 只看每頁最後一行；標題下面接著圖或表的頁面沒有檢查，頁底若是表格的粗體列或圖裡的粗體字，也會被報成標題，請看 PDF。）")
     return result.joined(separator: "\n")
 }
 
@@ -570,27 +590,33 @@ func punctCheck(sourcePath: String) -> String {
     guard FileManager.default.fileExists(atPath: sourcePath, isDirectory: &isDir) else {
         return "❌ 找不到 \(sourcePath)"
     }
-    var files: [String] = []
+    guard isDir.boolValue || isTexFile(url) else {
+        return "❌ 沒有檢查 \(sourcePath)：punct_check 只讀 .tex 檔"
+    }
+
+    var files = [url]
+    var archived = 0
+    var unchecked: [String] = []
     if isDir.boolValue {
-        if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) {
-            for case let fileURL as URL in enumerator {
-                if fileURL.pathExtension == "tex" && !fileURL.path.contains("_archive") {
-                    files.append(fileURL.path)
-                }
-            }
-        }
-    } else {
-        files = [sourcePath]
+        // A directory given by a symbolic link is walked like any other.
+        let found = texFiles(in: url.resolvingSymlinksInPath())
+        files = found.files.filter { !$0.path.contains("_archive") }
+        archived = found.files.count - files.count
+        unchecked = found.unchecked
     }
 
     var result = ["# 標點符號檢查（半形夾在 CJK 中間）\n"]
     var totalIssues = 0
-    for f in files {
-        guard let content = try? String(contentsOfFile: f, encoding: .utf8) else { continue }
+    var checked = 0
+    for file in files {
+        guard let content = try? String(contentsOf: file, encoding: .utf8) else {
+            unchecked.append("\(file.path)（無法讀取）")
+            continue
+        }
+        checked += 1
         let issues = SourceCheck.halfwidthPunctuation(in: content)
         if issues.isEmpty { continue }
-        let shortName = (f as NSString).lastPathComponent
-        result.append("## \(shortName) （\(issues.count) 處）")
+        result.append("## \(file.lastPathComponent) （\(issues.count) 處）")
         for issue in issues.prefix(15) {
             result.append("- L\(issue.line):C\(issue.col)  '\(issue.found)' → '\(issue.suggested)'  「\(issue.excerpt)」")
         }
@@ -599,12 +625,51 @@ func punctCheck(sourcePath: String) -> String {
         }
         totalIssues += issues.count
     }
-    if totalIssues == 0 {
+
+    if !isDir.boolValue && checked == 0 {
+        return "❌ 無法讀取 \(sourcePath)，沒有檢查（不是 UTF-8 文字檔，或沒有讀取權限）"
+    }
+    if totalIssues > 0 {
+        result.append("\n總計 \(totalIssues) 處（\(checked) 個檔案掃過）")
+    } else if checked == 0 {
+        result.append("❌ 沒有掃到可以檢查的 .tex 檔" + (archived > 0 ? "（略過路徑含 _archive 的 \(archived) 個）" : ""))
+    } else if unchecked.isEmpty {
         result.append("✅ 沒有發現半形標點 issue")
     } else {
-        result.append("\n總計 \(totalIssues) 處（\(files.count) 個檔案掃過）")
+        result.append("讀得到的 \(checked) 個檔案沒有發現半形標點 issue")
+    }
+    if !unchecked.isEmpty {
+        result.append("\n## ⚠️ 沒有檢查（\(unchecked.count) 個）")
+        result += unchecked.map { "- \($0)" }
     }
     return result.joined(separator: "\n")
+}
+
+private func isDirectory(_ url: URL) -> Bool {
+    (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+}
+
+private func isTexFile(_ url: URL) -> Bool { url.pathExtension.lowercased() == "tex" }
+
+/// The `.tex` files under `directory`, and the paths that the walk did not enter, with the reason.
+private func texFiles(in directory: URL) -> (files: [URL], unchecked: [String]) {
+    var files: [URL] = []
+    var unchecked: [String] = []
+    let enumerator = FileManager.default.enumerator(
+        at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+        errorHandler: { url, _ in
+            unchecked.append("\(url.path)（無法讀取）")
+            return true
+        })
+    while let file = enumerator?.nextObject() as? URL {
+        let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        if values?.isSymbolicLink == true, isDirectory(file.resolvingSymlinksInPath()) {
+            unchecked.append("\(file.path)（連結的資料夾，沒有進去）")
+        } else if isTexFile(file), values?.isDirectory != true {
+            files.append(file)
+        }
+    }
+    return (files, unchecked)
 }
 
 // MARK: - compile_diff (git_ref)

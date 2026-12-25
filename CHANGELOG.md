@@ -5,6 +5,28 @@ All notable changes to che-latex-mcp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `punct_check` 不再把沒有檢查的內容回報成「沒有發現」（#1）：
+  - 單檔模式只收 `.tex`（不分大小寫）；其他檔案、讀不到或不是 UTF-8 的檔案回報 ❌。目錄模式列出讀不到的檔案、讀不到或以符號連結指到的資料夾；一個 `.tex` 都沒掃到時明說。
+  - `\$` 不再切換數學模式；沒有成對的數學記號或環境不隱藏任何內容，也影響不到別的段落。
+  - 跳過 `\(…\)`、`\[…\]`、`$$…$$`、`equation` 類環境、行尾 `%` 註解、`comment` 環境、`\,` 這類控制符號，以及 `\url`、`\href` 等命令的網址。`\verb`、`\lstinline`、`\mintinline` 等逐字指令裡的 `%` 不是註解。
+  - CRLF 檔案的行號不再多算一倍。
+
+- `detect_layout_issues` 的 widow heading 改看頁底（#2）：
+  - 扣掉頁首、頁尾與頁碼之後，最後一行是標題（字級比內文大，或整行粗體）就報，並印出標題。
+  - 判斷不了的頁面另列「無法判斷」並寫原因，不當成沒有問題。
+  - 粗體或大字、開頭是項目記號（如 `▶`、`■`）的行列為無法判斷：可能是清單項目，也可能是標題。
+  - 標題下面接著圖或表的頁面沒有檢查；頁底若是表格的粗體列或圖裡的粗體字，會被報成標題。每一份報告都會寫明。
+  - 原本的「首 block ≤ 8 字」改列為「頁首短行」，不再叫 widow heading；`get_page_metrics` 的提示一併改名。兩者都先扣掉頁首再看第一行。
+  - `page_range` 不從第 1 頁開始時，以及文件的最後一頁，都會檢查。
+
+### Internal
+
+- 新增 test target，用 `swift test` 執行；測試用的 .tex 與 PDF 都由測試自己產生。
+
 ## [0.5.0] - 2026-05-18
 
 ### Added — Pillar 5: Annotation-driven workflow

@@ -1,0 +1,120 @@
+## MODIFIED Requirements
+
+### Requirement: Files that were not checked are named
+`punct_check` SHALL check only `.tex` files, whatever the case of the extension. For a single file that is not a `.tex` file, or that cannot be read as UTF-8 text, it SHALL return an error and SHALL NOT report the file as clean. For a directory, it SHALL name each `.tex` file it could not read and each folder it did not enter, because it cannot be read or is a symbolic link, and it SHALL say so when it scanned no file. A source path that is itself a symbolic link SHALL be followed.
+
+#### Scenario: A single file
+- **WHEN** the source path is one file
+- **THEN** the file is checked, or the report says why it was not
+
+##### Example: a file that is not LaTeX source
+- **GIVEN** `paper.docx` whose content is `例如:乙`
+- **WHEN** `punct_check` is called with its path
+- **THEN** the report starts with `❌` and names `paper.docx`
+
+##### Example: a source that is not UTF-8
+- **GIVEN** `a.tex` with bytes that are not UTF-8
+- **WHEN** `punct_check` is called with its path
+- **THEN** the report starts with `❌` and says the file cannot be read
+
+#### Scenario: A directory
+- **WHEN** the source path is a directory
+- **THEN** the report covers the `.tex` files below it and names those it could not read
+
+##### Example: one unreadable file
+- **GIVEN** `good.tex` without findings and `sub/bad.tex` that is not UTF-8
+- **WHEN** `punct_check` is called with the directory
+- **THEN** the report names `bad.tex` as not checked and does not say that nothing was found
+
+##### Example: no LaTeX source
+- **GIVEN** a directory with `notes.md` and `99_archive/old.tex`
+- **WHEN** `punct_check` is called with the directory
+- **THEN** the report says that no file was scanned
+
+##### Example: folders that were not entered
+- **GIVEN** a directory with `good.tex` without findings, a folder `closed` without read permission and a symbolic link `linked` to another folder
+- **WHEN** `punct_check` is called with the directory
+- **THEN** the report names `closed` and `linked` as not checked and does not say that nothing was found
+
+##### Example: an upper-case extension and a linked directory
+- **GIVEN** a directory with `A.TEX` whose content is `甲,乙`, and a symbolic link to the directory
+- **WHEN** `punct_check` is called with the link
+- **THEN** the comma is reported
+
+---
+### Requirement: Skipped text ends where LaTeX ends it
+`punct_check` SHALL skip mathematics, comments, the content of the `comment` environment, control symbols such as `\,`, and the address of a URL command, and SHALL check all other text. An escaped mark, a mark in a comment and a mark in verbatim text SHALL NOT open or close mathematics.
+
+Mathematics is what stands in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the environments `math`, `displaymath`, `equation`, `align`, `alignat`, `flalign`, `gather`, `multline` and `eqnarray`, with or without `*`. A mark, or the `\begin` of an environment, SHALL open mathematics only when its closing mark stands in the same paragraph and the same group in braces. Otherwise it SHALL NOT hide any text.
+
+`%` and `$` SHALL be ordinary characters in the last argument of `\verb`, `\Verb`, `\spverb`, `\lstinline`, `\mintinline` and `\mint`, in the first argument of `\url`, `\nolinkurl`, `\path` and `\href`, and in the environments `verbatim`, `Verbatim`, `BVerbatim`, `LVerbatim`, `spverbatim`, `alltt`, `lstlisting`, `minted`, `tcblisting` and `filecontents`. These lists are closed: commands and environments that a document defines itself are read as ordinary LaTeX.
+
+#### Scenario: Marks that open nothing
+- **WHEN** a line holds an escaped or unpaired mark
+- **THEN** the text after it is still checked
+
+##### Example: an escaped dollar sign
+- **GIVEN** `這是\$100的例子`, then a line `例如:乙`
+- **WHEN** the source is scanned
+- **THEN** the colon on line 2 is reported
+
+##### Example: an environment without its end in the paragraph
+- **GIVEN** a paragraph with `\begin{equation}` and no `\end{equation}`, a paragraph `甲,乙`, and a paragraph with a complete `equation` environment
+- **WHEN** the source is scanned
+- **THEN** the comma in the second paragraph is reported
+
+##### Example: sources put together at random
+- **GIVEN** 500 sources put together at random from text with one comma, skipped text, unpaired marks in groups or paragraphs of their own, and comments
+- **WHEN** `punct_check` is called with each source
+- **THEN** it reports one comma for each piece of text that holds one, on the line of the piece, and nothing else
+
+#### Scenario: Text that is skipped
+- **WHEN** punctuation stands in mathematics, in a comment or in a URL
+- **THEN** it is not reported
+
+##### Example: display mathematics and a comment at the end of a line
+- **GIVEN** `式 \[甲,乙\] 完` and `內容 % 註:說明`
+- **WHEN** each source is scanned
+- **THEN** nothing is reported
+
+##### Example: text after skipped text
+- **GIVEN** `$a$,乙`
+- **WHEN** the source is scanned
+- **THEN** the comma is reported
+
+##### Example: a percent sign in verbatim text
+- **GIVEN** `甲 \mintinline{latex}{%} 之後:丙`
+- **WHEN** the source is scanned
+- **THEN** the colon is reported
+
+##### Example: a control symbol and the comment environment
+- **GIVEN** `甲\,乙`, and `註:說明` in a `comment` environment
+- **WHEN** each source is scanned
+- **THEN** nothing is reported
+
+## ADDED Requirements
+
+### Requirement: A finding names its place in the source
+Each finding SHALL give the line and the column of the character in the source, counted from 1. A line end of two characters, CR and LF, SHALL count as one line end.
+
+#### Scenario: A finding
+- **WHEN** a mark is reported
+- **THEN** its line and column are those an editor shows
+
+##### Example: a source with CRLF line ends
+- **GIVEN** a source whose second line is `$a$ 例如:乙` and whose lines end with CR and LF
+- **WHEN** the source is scanned
+- **THEN** the colon is reported on line 2, column 7
+
+---
+### Requirement: Time grows with the length of the source
+The time to scan a source SHALL grow in proportion to its length, also when the source holds many opening marks without closing marks.
+
+#### Scenario: A long source
+- **WHEN** a source of 200,000 characters is scanned
+- **THEN** the scan ends within a minute
+
+##### Example: opening marks without closing marks
+- **GIVEN** a source that repeats one opening mark, such as `\begin{equation}` or `\url{`, and ends with a paragraph `甲,乙`
+- **WHEN** the source is scanned
+- **THEN** the comma is reported within a minute

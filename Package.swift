@@ -15,6 +15,10 @@ let package = Package(
             dependencies: [
                 .product(name: "MCP", package: "swift-sdk")
             ]
+        ),
+        .testTarget(
+            name: "che-latex-mcpTests",
+            dependencies: ["che-latex-mcp"]
         )
     ]
 )

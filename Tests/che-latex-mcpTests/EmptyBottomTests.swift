@@ -44,7 +44,7 @@ struct EmptyBottomTests {
     func aPageNumberDoesNotHideThatThePageIsEmpty() throws {
         let result = try measure(short())
         #expect(result.listed.keys.sorted() == [2])
-        #expect(result.listed[2]?.contains("圖形") == false)
+        #expect(result.listed[2] == "- p.2: 距頁底 86.4%")
         #expect(result.ends(1, at: 83) && result.ends(2, at: 727))
         #expect(!result.warns(1) && result.warns(2) && !result.mentionsDrawing(2))
     }
@@ -62,9 +62,44 @@ struct EmptyBottomTests {
     @Test("A page of three lines or fewer is not listed")
     func aPageOfThreeLinesIsNotListed() throws {
         let title = TestPDF.Page(items: TestPDF.body(3, from: 600))
-        let result = try measure([title] + short())
+        let footer: [TestPDF.Item] = [.text("Made up name", y: 40), .text("Made up date", y: 40, x: 450)]
+        let result = try measure([title] + short() + [.init(items: TestPDF.body(2, from: 800) + footer)])
         #expect(result.listed.keys.sorted() == [3])
         #expect(result.warns(1))
+    }
+
+    // spectra-scenario: layout-issues / Nearby pages have the same lines / a slide shown step by step
+    @Test("On a slide shown step by step, the distance is that of its last item")
+    func aSlideShownStepByStepEndsAtItsLastItem() throws {
+        let footer = TestPDF.Item.text("Made up name", y: 40)
+        let ends = [650.0, 560, 470, 100]
+        let steps = ends.indices.map { step in
+            TestPDF.Page(items: [.text("Made up title", y: 780, size: 17), footer]
+                + ends[...step].enumerated().map { .text("Made up item \("abcd".map(String.init)[$0])", y: $1) })
+        }
+        let result = try measure([.init(items: TestPDF.body(40) + [footer])] + steps)
+        for (step, end) in ends.enumerated() { #expect(result.ends(step + 2, at: end - 3), "step \(step + 1)") }
+        #expect(result.listed.keys.sorted() == [3, 4])
+    }
+
+    // spectra-scenario: layout-issues / Nearby pages have the same lines / the same page twice
+    @Test("A page that is the same as the next one has no footer", arguments: [[700.0, 500, 300, 100], [340, 260, 180, 100]])
+    func aPageThatIsTheSameAsTheNextHasNoFooter(heights: [Double]) throws {
+        let page = TestPDF.Page(items: heights.map { .text("Made up line at \(Int($0))", y: $0) })
+        let result = try measure([page, page])
+        #expect(result.listed.isEmpty)
+        #expect(result.ends(1, at: 97) && result.ends(2, at: 97))
+    }
+
+    // spectra-scenario: layout-issues / Nearby pages have the same lines / the same text under another title
+    @Test("Lines in the middle of the page are text, although nearby pages have them")
+    func linesInTheMiddleOfThePageAreText() throws {
+        let result = try measure(["first", "second", "third"].map { title in
+            .init(items: [.text("The \(title) made up title", y: 780)]
+                + [320.0, 280, 240].map { .text("Made up line at \(Int($0))", y: $0) })
+        })
+        #expect(result.listed.isEmpty)
+        #expect((1...3).allSatisfy { result.ends($0, at: 237) })
     }
 
     // spectra-scenario: layout-issues / Text ends high on the page / a note at the bottom

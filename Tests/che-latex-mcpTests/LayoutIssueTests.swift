@@ -179,6 +179,7 @@ struct LayoutIssueTests {
             (.init(items: [.text("Part One", y: 500, size: 24, font: .bold)]), "沒有內文"),
             (.init(items: TestPDF.body(20) + [heading], rotation: 90), "旋轉"),
             (.init(items: [.box(x: 100, y: 100, width: 300, height: 500)]), "文字"),
+            (.init(items: [.box(x: 0, y: 837, width: 595, height: 5)]), "文字"),
         ]
     }()
 

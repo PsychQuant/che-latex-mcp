@@ -442,7 +442,7 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
         if whitespace > 0.55 { emptyPages.append((p, whitespace * 100)) }
 
         // 頁尾留白：頁尾以上的最後一行距離頁底 > 35% 頁面高
-        if blocks.count > 3, let empty = layout.emptyBottom(page: p), empty > 0.35 {
+        if let empty = layout.emptyBottom(page: p), empty > 0.35, layout.lineCount(page: p) > 3 {
             bottomGaps.append((p, empty * 100, layout.hasDrawingBelowText(page: p)))
         }
 

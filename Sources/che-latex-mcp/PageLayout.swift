@@ -233,7 +233,13 @@ final class PageLayout {
         guard page.rotation % 360 == 0 else { return .undecided(text: nil, reason: "頁面旋轉過") }
         let (rows, footer, footerTop) = content(ofPage: index)
         guard !rows.isEmpty else {
-            return hasDrawingBelowText(page: number) ? .undecided(text: nil, reason: "這一頁沒有可讀的文字") : .fine
+            // Only running lines, or nothing: look between them.
+            let bounds = page.bounds(for: .mediaBox)
+            let lines = allRows(ofPage: index).map(\.bounds)
+            let low = lines.filter { $0.midY < bounds.midY }.map(\.maxY).max().map { $0 + 3 } ?? bounds.minY
+            let high = lines.filter { $0.midY >= bounds.midY }.map(\.minY).min().map { $0 - 3 } ?? bounds.maxY
+            return PageInk.hasInk(page, from: low, to: high)
+                ? .undecided(text: nil, reason: "這一頁沒有可讀的文字") : .fine
         }
         if let line = footer.dropLast().first(where: isProminent) {
             return .undecided(text: line.text, reason: "前後幾頁在同一個高度有同樣的一行，可能是標題，也可能是頁尾")
@@ -286,25 +292,42 @@ final class PageLayout {
     func emptyBottom(page number: Int) -> Double? {
         guard let page = document.page(at: number - 1), page.rotation % 360 == 0 else { return nil }
         let bounds = page.bounds(for: .mediaBox)
-        let end = belowText(ofPage: number - 1, bounds: bounds).high
+        let end = belowText(ofPage: number - 1, bounds: bounds).high ?? bounds.maxY
         return min(1, max(0, Double((end - bounds.minY) / bounds.height)))
     }
 
-    /// Whether something other than a thin rule is drawn between the last line and the running footer.
+    /// Whether something other than a thin horizontal rule is drawn between the last line and the running footer.
     func hasDrawingBelowText(page number: Int) -> Bool {
         guard let page = document.page(at: number - 1) else { return false }
-        let (low, high) = belowText(ofPage: number - 1, bounds: page.bounds(for: .mediaBox))
-        return PageInk.hasInk(page, from: low, to: high - 3)
+        let bounds = page.bounds(for: .mediaBox)
+        let (low, high) = belowText(ofPage: number - 1, bounds: bounds)
+        return PageInk.hasInk(page, from: low ?? bounds.minY, to: high.map { $0 - 3 } ?? bounds.maxY)
     }
 
-    /// The heights between which a page holds no text: from the running footer to the last line above it.
-    /// On a page with running lines only, or with no text, from the footer to the header or the upper edge.
-    private func belowText(ofPage index: Int, bounds: CGRect) -> (low: CGFloat, high: CGFloat) {
-        let (rows, _, footerTop) = content(ofPage: index)
-        if let end = rows.map(\.bounds.minY).min() { return (footerTop, end) }
-        let lines = allRows(ofPage: index).map(\.bounds)
-        return (lines.filter { $0.midY < bounds.midY }.map(\.maxY).max().map { $0 + 3 } ?? bounds.minY,
-                lines.filter { $0.midY >= bounds.midY }.map(\.minY).min() ?? bounds.maxY)
+    /// How many lines a page has. Pieces of text at the same height are one line.
+    func lineCount(page number: Int) -> Int { allRows(ofPage: number - 1).count }
+
+    /// The top of the running footer, and the lower edge of the last line above it.
+    /// Only the lowest fifth of the page can hold the footer: a line that stands higher is text, although nearby pages
+    /// have it. TeX puts page numbers up to 17 percent high.
+    private func belowText(ofPage index: Int, bounds: CGRect) -> (low: CGFloat?, high: CGFloat?) {
+        let rows = Array(allRows(ofPage: index).reversed())
+        let lowest = rows.prefix { $0.bounds.midY < bounds.minY + bounds.height / 5 }
+        let footer = runningCount(Array(lowest), page: index, nearby: otherPages)
+        return (rows.prefix(footer).map(\.bounds.maxY).max().map { $0 + 1 },
+                rows.dropFirst(footer).map(\.bounds.minY).min())
+    }
+
+    /// The neighbours of a page that do not show the same page. A page that has every line of this one and at most twice
+    /// as many shows it again, as slides do that show one more item at a time: what it repeats need not be a footer.
+    private func otherPages(near index: Int) -> [Int] {
+        let rows = allRows(ofPage: index)
+        return neighbours(of: index).filter { other in
+            let others = allRows(ofPage: other)
+            return others.count > 2 * rows.count || !rows.allSatisfy { row in
+                others.contains { Self.isSame(row, $0, pagesApart: other - index) }
+            }
+        }
     }
 
     // MARK: Headings
@@ -365,18 +388,19 @@ final class PageLayout {
     /// The rows of a page without its running header and footer, the footer, and the height at which it begins.
     private func content(ofPage index: Int) -> (rows: [PageRow], footer: [PageRow], footerTop: CGFloat) {
         let all = allRows(ofPage: index)
-        let rest = Array(all.dropFirst(runningCount(all, page: index)))
-        let footer = runningCount(rest.reversed(), page: index)
+        let rest = Array(all.dropFirst(runningCount(all, page: index, nearby: neighbours)))
+        let footer = runningCount(rest.reversed(), page: index, nearby: neighbours)
         let bottom = document.page(at: index)?.bounds(for: .mediaBox).minY ?? 0
         return (rest.dropLast(footer), rest.suffix(footer), footer > 0 ? rest[rest.count - footer].bounds.maxY + 1 : bottom)
     }
 
     /// How many of `rows`, from the first, are running lines. At most one of them is a bare page number.
     /// More than four repeated lines are content, as on slides that show one more item at a time.
-    private func runningCount(_ rows: [PageRow], page: Int) -> Int {
+    /// `nearby` gives the pages that a page is compared with.
+    private func runningCount(_ rows: [PageRow], page: Int, nearby: (Int) -> [Int]) -> Int {
         var numbers = 0
         let count = rows.prefix { row in
-            if isRepeated(row, page: page) || standsWhereLinesRepeat(row, page: page) { return true }
+            if isRepeated(row, page: page, nearby: nearby) || standsWhereLinesRepeat(row, page: page, nearby: nearby) { return true }
             numbers += 1
             return numbers == 1 && Self.isPageNumber(row.text)
         }.count
@@ -389,25 +413,27 @@ final class PageLayout {
     }
 
     /// Whether a page nearby has the same line at the same height, with numbers that are equal or count the pages.
-    private func isRepeated(_ row: PageRow, page: Int) -> Bool {
-        neighbours(of: page).contains { other in
-            allRows(ofPage: other).contains {
-                Self.sameHeight($0, row) && Self.isSame(row.text, $0.text, pagesApart: other - page)
-            }
+    private func isRepeated(_ row: PageRow, page: Int, nearby: (Int) -> [Int]) -> Bool {
+        nearby(page).contains { other in
+            allRows(ofPage: other).contains { Self.isSame(row, $0, pagesApart: other - page) }
         }
     }
 
     /// A header that names the section changes from page to page, but stands where other pages repeat theirs.
-    private func standsWhereLinesRepeat(_ row: PageRow, page: Int) -> Bool {
-        neighbours(of: page).contains { other in
+    private func standsWhereLinesRepeat(_ row: PageRow, page: Int, nearby: (Int) -> [Int]) -> Bool {
+        nearby(page).contains { other in
             [allRows(ofPage: other).first, allRows(ofPage: other).last].compactMap { $0 }.contains {
-                Self.sameHeight($0, row) && isRepeated($0, page: other)
+                Self.sameHeight($0, row) && isRepeated($0, page: other, nearby: nearby)
             }
         }
     }
 
     private static func sameHeight(_ a: PageRow, _ b: PageRow) -> Bool {
         abs(a.bounds.midY - b.bounds.midY) <= 2
+    }
+
+    private static func isSame(_ row: PageRow, _ other: PageRow, pagesApart: Int) -> Bool {
+        sameHeight(row, other) && isSame(row.text, other.text, pagesApart: pagesApart)
     }
 
     static func isSame(_ text: String, _ other: String, pagesApart: Int) -> Bool {
@@ -433,8 +459,13 @@ final class PageLayout {
 }
 
 enum PageInk {
-    /// Whether something other than a thin rule is drawn between two heights of a page.
+    /// Whether something other than a thin horizontal rule is drawn between two heights of a page.
     static func hasInk(_ page: PDFPage, from low: CGFloat, to high: CGFloat) -> Bool {
+        // The image of the page is freed here and not at the end of the call, which can check many pages.
+        autoreleasepool { drawnInk(page, from: low, to: high) }
+    }
+
+    private static func drawnInk(_ page: PDFPage, from low: CGFloat, to high: CGFloat) -> Bool {
         let bounds = page.bounds(for: .mediaBox)
         guard high > low else { return false }
         // The largest page the PDF format has. A larger one is not drawn, so what stands there is not known.

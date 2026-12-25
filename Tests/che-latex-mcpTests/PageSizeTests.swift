@@ -56,17 +56,30 @@ struct PageSizeTests {
     // spectra-scenario: page-size / The size of a page cannot be used / the other pages
     @Test("The other pages are processed, and a clean report speaks of the checked pages", arguments: [
         (Tool.overlaps, "✅ 檢查過的頁面無重疊"), (.compare, "✅ 檢查過的頁面無視覺差異"),
+        (.detect, "✅ 檢查過的頁面沒有發現明顯排版 issue"),
     ])
     func theOtherPagesAreProcessed(tool: Tool, sentence: String) throws {
-        let report = call(tool, try document("0 0 \(Self.nines) 842"))
+        let full = TestPDF.Page(items: TestPDF.body(56, from: 805))
+        var odd = full
+        odd.mediaBox = "0 0 \(Self.nines) 842"
+        let report = call(tool, try directory.write(TestPDF.data([full, odd]), to: "main.pdf"))
         #expect(report.contains(sentence), "\(report)")
-        #expect(!call(tool, try document("0 0 595 842")).contains("檢查過的頁面"))
+        #expect(report.contains("- 第 2 頁："))
+        #expect(!call(tool, try directory.write(TestPDF.data([full, full]), to: "main.pdf")).contains("檢查過的頁面"))
     }
 
-    @Test("Layout issues of the other pages are reported")
-    func layoutIssuesOfTheOtherPagesAreReported() throws {
-        let report = call(.detect, try document("0 0 \(Self.nines) 842"))
-        #expect(report.contains("- p.1: 留白") && !report.contains("- p.2:"), "\(report)")
+    // spectra-scenario: page-size / The size of a page cannot be used / the other pages
+    @Test("Findings on the other pages are reported", arguments: [Tool.detect, .overlaps, .compare])
+    func findingsOnTheOtherPagesAreReported(tool: Tool) throws {
+        let page = TestPDF.Page(items: TestPDF.body(10) + [.text("Another line over it", y: 695)])
+        var odd = page
+        odd.mediaBox = "0 0 \(Self.nines) 842"
+        let path = try directory.write(TestPDF.data([page, odd]), to: "main.pdf")
+        let plain = TestPDF.Page(items: TestPDF.body(10))
+        let before = try directory.write(TestPDF.data([plain, plain]), to: "before.pdf")
+        let report = call(tool, path, before: before)
+        let named = report.components(separatedBy: "\n").filter { $0.contains(/^(?:- |## )p\.\d/) }
+        #expect(!named.isEmpty && named.allSatisfy { $0.contains("p.1") }, "\(report)")
     }
 
     // spectra-scenario: page-size / The size of a page cannot be used / the other pages
@@ -96,6 +109,47 @@ struct PageSizeTests {
             TestPDF.data(Array(repeating: TestPDF.Page(items: TestPDF.body(10)), count: 2)), to: "good.pdf")
         let report = isBefore ? call(.compare, good, before: odd) : call(.compare, odd, before: good)
         #expect(report.contains("第 2 頁：\(isBefore ? "before" : "after") 裡，頁面尺寸不合理"), "\(report)")
+        #expect(report.contains("✅ 檢查過的頁面無視覺差異"))
+        let both = call(.compare, odd, before: odd)
+        #expect(both.contains("before 裡，頁面尺寸不合理") && both.contains("after 裡，頁面尺寸不合理"), "\(both)")
+    }
+
+    // spectra-scenario: page-size / Two pages have different sizes / a longer page
+    @Test("Pages of different sizes are listed as different, not as unchanged")
+    func pagesOfDifferentSizesAreListed() throws {
+        let long = try directory.write(TestPDF.data([
+            TestPDF.Page(items: TestPDF.body(10)), TestPDF.Page(items: TestPDF.body(10), mediaBox: "0 0 595 900"),
+        ]), to: "long.pdf")
+        let report = call(.compare, long, before: try document("0 0 595 842"))
+        #expect(report.contains("## 有差異頁面（1 頁）") && report.contains("- p.2: 頁面尺寸不同（595 × 842 → 595 × 900 pt）"), "\(report)")
+        #expect(!report.contains("✅"))
+    }
+
+    // spectra-scenario: page-size / Text is far larger than the page / a glyph of 1.8e19 points
+    @Test("Text far larger than its page does not end the program")
+    func textFarLargerThanItsPageDoesNotEndTheProgram() throws {
+        let glyph = "q 1 0 0 1 306 396 cm BT /F0 18014398509481984000 Tf -7502996979199246336 -4864239441281024000 Td (M) Tj ET Q"
+        let page = TestPDF.Page(items: TestPDF.body(5) + [.raw(glyph)])
+        let path = try directory.write(TestPDF.data([page, page]), to: "main.pdf")
+        #expect(call(.blocks, path).contains("| 18014398509481984000 |"))
+        #expect(call(.metrics, path).contains("- 頁面尺寸：595 × 842 pt"))
+        for tool in [Tool.detect, .overlaps] { #expect(call(tool, path).hasPrefix("# ")) }
+    }
+
+    // spectra-scenario: page-size / An image is too large or empty / a fragment larger than an image can be
+    @Test("The report on a compiled fragment says why there is no image")
+    func theReportOnACompiledFragmentSaysWhyThereIsNoImage() throws {
+        // Stands for a TeX engine: it hands over a PDF that is already there.
+        let engine = try directory.write("#!/bin/sh\ncp ../made.pdf chunk.pdf\n", to: "engine")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: engine)
+        func report(_ side: Double) throws -> String {
+            try directory.write(TestPDF.data([TestPDF.Page(items: [], side: side)]), to: "made.pdf")
+            return compileChunk(texFragment: "x", preamblePath: nil, outputDir: output, engine: engine)
+        }
+        let large = try report(10_000)
+        #expect(large.contains("沒有輸出 PNG：輸出的圖太大（30000 × 30000 像素）") && large.contains("chunk.pdf"), "\(large)")
+        #expect(!FileManager.default.fileExists(atPath: output + "/chunk.png"))
+        #expect(try report(100).contains("- PNG: "))
     }
 
     // spectra-scenario: page-size / A large page is measured / long and far pages
@@ -108,6 +162,7 @@ struct PageSizeTests {
     // spectra-scenario: page-size / An image is too large or empty / scales
     @Test("An image that would be too large or has no pixel is not made", arguments: [
         (1e300, "輸出的圖太大"), (-1e300, "輸出的圖不到 1 像素"), (1e18, "輸出的圖太大"), (50, "輸出的圖太大"),
+        (0.001, "輸出的圖不到 1 像素"),
         (0, "輸出的圖不到 1 像素"), (-1, "輸出的圖不到 1 像素"), (.nan, "輸出的圖不到 1 像素"),
         (.infinity, "輸出的圖太大"),
     ])
@@ -117,16 +172,18 @@ struct PageSizeTests {
         #expect(report.contains("❌ 沒有輸出任何一頁") && report.contains("第 1 頁：\(reason)"), "\(report)")
     }
 
-    // spectra-scenario: page-size / A page has a crop box / the same page with and without one
-    @Test("Sizes and ratios are those of the whole sheet, not of the crop box")
+    // spectra-scenario: page-size / A page has a crop box / a line outside the crop box
+    @Test("Sizes and ratios are those of the whole sheet, and text outside the crop box is not read")
     func sizesAndRatiosAreThoseOfTheWholeSheet() throws {
-        let page = TestPDF.Page(items: TestPDF.body(10))
-        var cropped = page
+        let visible = TestPDF.Page(items: TestPDF.body(10))
+        var cropped = TestPDF.Page(items: TestPDF.body(10) + [.text("Below the crop box", y: 150)])
         cropped.cropBox = "0 300 595 842"
-        let path = try directory.write(TestPDF.data([page, page]), to: "whole.pdf")
-        let other = try directory.write(TestPDF.data([page, cropped]), to: "cropped.pdf")
-        #expect(call(.metrics, path) == call(.metrics, other))
+        let path = try directory.write(TestPDF.data([visible, visible]), to: "whole.pdf")
+        let other = try directory.write(TestPDF.data([visible, cropped]), to: "cropped.pdf")
+        for tool in [Tool.metrics, .blocks, .detect] { #expect(call(tool, path) == call(tool, other)) }
         #expect(call(.metrics, path).contains("- 頁面尺寸：595 × 842 pt"))
-        #expect(call(.detect, path) == call(.detect, other))
+        cropped.cropBox = nil
+        let whole = try directory.write(TestPDF.data([visible, cropped]), to: "uncropped.pdf")
+        #expect(call(.blocks, whole).contains("Below the crop box"))
     }
 }

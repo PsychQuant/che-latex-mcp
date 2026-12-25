@@ -47,6 +47,8 @@ struct TestPDF {
     enum Item {
         case text(String, y: Double, size: Double = 11, font: Font = .regular, x: Double = 72)
         case box(x: Double, y: Double, width: Double, height: Double)
+        /// Operators as they are written in the file. `/F0` is the regular font.
+        case raw(String)
     }
 
     struct Page {
@@ -161,6 +163,8 @@ struct TestPDF {
             return "BT /F\(index) \(size) Tf \(x) \(y) Td (\(text.replacing("•", with: "\\225"))) Tj ET"
         case let .box(x, y, width, height):
             return "\(x) \(y) \(width) \(height) re f"
+        case let .raw(operators):
+            return operators
         }
     }
 }

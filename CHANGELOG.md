@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 有幾段沒有照寫的檢查時，沒有發現問題的那一句改成「檢查過的頁面…」。
   - 要密碼才能開啟的 PDF 回報 ❌ 與原因；原本會讓 server 結束，或回報成沒有問題。
 
+- 頁面尺寸或輸出比例極大時不再讓 server 結束（#16）：
+  - `get_page_metrics`、`extract_blocks`、`get_document_info`、`preview_page`、`preview_range`、`compare_pdfs` 遇到寬或高是 0、或邊離原點超過 10,000,000 pt 的頁面時，寫出頁碼與原因。`detect_layout_issues` 與 `find_overlaps` 也不再替這種頁面算數字。其他頁照常處理。
+  - 輸出的圖超過 28,800 × 28,800 像素，或不到 1 像素時不輸出，並寫出原因；`preview_range` 的 `scale` 極大時也是。
+  - `compare_pdfs` 列出沒有比較的頁面，不再把它們算進「無視覺差異」。
+
 ### Internal
 
 - 新增 test target，用 `swift test` 執行；測試用的 .tex 與 PDF 都由測試自己產生。

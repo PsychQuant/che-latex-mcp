@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 有幾段沒有照寫的檢查時，沒有發現問題的那一句改成「檢查過的頁面…」。
   - 要密碼才能開啟的 PDF 回報 ❌ 與原因；原本會讓 server 結束，或回報成沒有問題。
 
+- `detect_layout_issues` 與 `get_page_metrics` 的頁尾留白改從正文的最後一行量起，不再量到頁碼（#4）：
+  - 有頁碼或頁尾的短頁，現在會列在「頁尾大量留白」。`get_page_metrics` 的「末 block 距離頁底」改名為「最後一行距離頁底」。
+  - 最後一行下面還有圖形或底色時註明「不一定是空白」。
+  - 旋轉過的頁面不量；頁面的左下角不在原點時，數字也正確。
+
 ### Internal
 
 - 新增 test target，用 `swift test` 執行；測試用的 .tex 與 PDF 都由測試自己產生。

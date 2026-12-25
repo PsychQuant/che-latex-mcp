@@ -71,7 +71,7 @@ let previewRangeTool = Tool(
 
 let getPageMetricsTool = Tool(
     name: "get_page_metrics",
-    description: "回傳指定頁面的 layout 數據：尺寸、留白比例、字數、block 數、頁首短行",
+    description: "回傳指定頁面的 layout 數據：尺寸、留白比例、字數、block 數、最後一行距離頁底多遠（不含頁尾與頁碼）、頁首短行",
     inputSchema: [
         "type": "object",
         "properties": [
@@ -337,11 +337,9 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
     let totalChars = blocks.reduce(0) { $0 + $1.charCount }
 
     // short first line (≤ 8 chars) under the running header: a short heading, or the last line of a paragraph
-    let firstLineShort = PageLayout(document: doc).shortFirstLine(page: pageNumber) != nil
-
-    // empty-bottom heuristic: last block ends in upper 60% of page
-    let lastBlockY: Double = blocks.last.map { Double($0.bounds.minY) } ?? Double(bounds.height)
-    let emptyBottomRatio = max(0, lastBlockY / Double(bounds.height))
+    let layout = PageLayout(document: doc)
+    let firstLineShort = layout.shortFirstLine(page: pageNumber) != nil
+    let emptyBottom = layout.emptyBottom(page: pageNumber)
 
     var result = ["# 第 \(pageNumber) 頁 layout 指標\n"]
     result.append("- 頁面尺寸：\(Int(bounds.width)) × \(Int(bounds.height)) pt")
@@ -349,9 +347,15 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
     result.append("- 總字元數：\(totalChars)")
     result.append("- 留白比例：\(String(format: "%.1f", whitespace * 100))%")
     result.append("- 首 block 字數：\(blocks.first?.charCount ?? 0)")
-    result.append("- 末 block 距離頁底：\(String(format: "%.1f", emptyBottomRatio * 100))% （越高代表頁底空白越多）")
+    result.append("- 最後一行距離頁底：" + (emptyBottom.map {
+        "\(String(format: "%.1f", $0 * 100))% （不含頁尾與頁碼；越高代表頁底空白越多）"
+    } ?? "沒有量（頁面旋轉過）"))
     if firstLineShort { result.append("- ℹ️ 頁首短行（≤ 8 字，不一定是問題；標題是否留在頁底請用 detect_layout_issues）") }
-    if emptyBottomRatio > 0.3 { result.append("- ⚠️ 頁底大量留白（可能不必要的 \\clearpage 或 widow 推下頁）") }
+    if let emptyBottom, emptyBottom > 0.3 {
+        result.append(layout.hasDrawingBelowText(page: pageNumber)
+            ? "- ℹ️ 最後一行下面還有圖形或底色，不一定是空白（請看 PDF）"
+            : "- ⚠️ 頁底大量留白（可能不必要的 \\clearpage 或 widow 推下頁）")
+    }
     if whitespace > 0.55 { result.append("- ⚠️ 整頁留白超過 55%（疑似 \\clearpage 過度使用）") }
     return result.joined(separator: "\n")
 }
@@ -426,24 +430,20 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
     var undecidedBottoms: [(Int, String?, String)] = []
     var shortFirstLines: [(Int, String)] = []
     var emptyPages: [(Int, Double)] = []
-    var bottomGaps: [(Int, Double)] = []
+    var bottomGaps: [(page: Int, percent: Double, hasDrawing: Bool)] = []
     var overlapPages: [(Int, Int)] = []
 
     for p in selection.pages {
         guard let page = doc.page(at: p - 1) else { continue }
-        let bounds = page.bounds(for: .mediaBox)
         let blocks = PDFAnalyzer.extractBlocks(from: page)
         let whitespace = PDFAnalyzer.whitespaceRatio(of: page)
 
         // 整頁空白 > 55% → 過度使用 clearpage
         if whitespace > 0.55 { emptyPages.append((p, whitespace * 100)) }
 
-        // 頁尾留白：末 block 距離頁底 > 35% 頁面高
-        if let last = blocks.last {
-            let bottomRatio = Double(last.bounds.minY) / Double(bounds.height)
-            if bottomRatio > 0.35 && blocks.count > 3 {
-                bottomGaps.append((p, bottomRatio * 100))
-            }
+        // 頁尾留白：頁尾以上的最後一行距離頁底 > 35% 頁面高
+        if blocks.count > 3, let empty = layout.emptyBottom(page: p), empty > 0.35 {
+            bottomGaps.append((p, empty * 100, layout.hasDrawingBelowText(page: p)))
         }
 
         // widow heading：頁尾以上的最後一行是標題，內文在下一頁
@@ -479,9 +479,10 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
         }
     }
     if !bottomGaps.isEmpty {
-        result.append("\n## ⚠️ 頁尾大量留白（末 block 距頁底 > 35% 頁高）")
-        for (p, pct) in bottomGaps {
-            result.append("- p.\(p): 末 block 在 \(String(format: "%.1f", pct))% 高度")
+        result.append("\n## ⚠️ 頁尾大量留白（頁尾以上的最後一行距頁底 > 35% 頁高）")
+        for (p, pct, hasDrawing) in bottomGaps {
+            result.append("- p.\(p): 距頁底 \(String(format: "%.1f", pct))%"
+                + (hasDrawing ? "（下面還有圖形或底色，不一定是空白，請看 PDF）" : ""))
         }
     }
     if !overlapPages.isEmpty {

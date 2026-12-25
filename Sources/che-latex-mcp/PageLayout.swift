@@ -190,7 +190,7 @@ private struct BodyText {
     }
 }
 
-/// Finds headings that are the last thing on a page, and short first lines.
+/// Finds headings that are the last thing on a page, short first lines, and the part of a page below its text.
 final class PageLayout {
     enum Bottom: Equatable {
         case fine
@@ -233,13 +233,7 @@ final class PageLayout {
         guard page.rotation % 360 == 0 else { return .undecided(text: nil, reason: "頁面旋轉過") }
         let (rows, footer, footerTop) = content(ofPage: index)
         guard !rows.isEmpty else {
-            // Only running lines, or nothing: look between them.
-            let bounds = page.bounds(for: .mediaBox)
-            let lines = allRows(ofPage: index).map(\.bounds)
-            let low = lines.filter { $0.midY < bounds.midY }.map(\.maxY).max().map { $0 + 3 } ?? bounds.minY
-            let high = lines.filter { $0.midY >= bounds.midY }.map(\.minY).min().map { $0 - 3 } ?? bounds.maxY
-            return PageInk.hasInk(page, from: low, to: high)
-                ? .undecided(text: nil, reason: "這一頁沒有可讀的文字") : .fine
+            return hasDrawingBelowText(page: number) ? .undecided(text: nil, reason: "這一頁沒有可讀的文字") : .fine
         }
         if let line = footer.dropLast().first(where: isProminent) {
             return .undecided(text: line.text, reason: "前後幾頁在同一個高度有同樣的一行，可能是標題，也可能是頁尾")
@@ -283,6 +277,34 @@ final class PageLayout {
             return .undecided(text: last.text, reason: "開頭是項目記號，可能是清單項目，也可能是標題")
         }
         return .widowHeading(last.text)
+    }
+
+    // MARK: The part below the text
+
+    /// How far the last line above the running footer stands from the lower edge of the page, from 0 to 1.
+    /// Nil for a rotated page: its text does not end at that edge.
+    func emptyBottom(page number: Int) -> Double? {
+        guard let page = document.page(at: number - 1), page.rotation % 360 == 0 else { return nil }
+        let bounds = page.bounds(for: .mediaBox)
+        let end = belowText(ofPage: number - 1, bounds: bounds).high
+        return min(1, max(0, Double((end - bounds.minY) / bounds.height)))
+    }
+
+    /// Whether something other than a thin rule is drawn between the last line and the running footer.
+    func hasDrawingBelowText(page number: Int) -> Bool {
+        guard let page = document.page(at: number - 1) else { return false }
+        let (low, high) = belowText(ofPage: number - 1, bounds: page.bounds(for: .mediaBox))
+        return PageInk.hasInk(page, from: low, to: high - 3)
+    }
+
+    /// The heights between which a page holds no text: from the running footer to the last line above it.
+    /// On a page with running lines only, or with no text, from the footer to the header or the upper edge.
+    private func belowText(ofPage index: Int, bounds: CGRect) -> (low: CGFloat, high: CGFloat) {
+        let (rows, _, footerTop) = content(ofPage: index)
+        if let end = rows.map(\.bounds.minY).min() { return (footerTop, end) }
+        let lines = allRows(ofPage: index).map(\.bounds)
+        return (lines.filter { $0.midY < bounds.midY }.map(\.maxY).max().map { $0 + 3 } ?? bounds.minY,
+                lines.filter { $0.midY >= bounds.midY }.map(\.minY).min() ?? bounds.maxY)
     }
 
     // MARK: Headings

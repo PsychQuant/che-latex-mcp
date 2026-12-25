@@ -37,11 +37,13 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 
 | Tool | 功能 |
 |------|------|
-| `get_page_metrics` | 單頁的 layout 數據：尺寸、留白比例、block 數、頁首短行 |
+| `get_page_metrics` | 單頁的 layout 數據：尺寸、留白比例、block 數、最後一行距離頁底多遠、頁首短行 |
 | `extract_blocks` | 抽取頁面所有 text block（bbox + text + char count） |
 | `find_overlaps` | 偵測 block bbox 重疊（字疊／box 重疊 bug） |
 | `detect_layout_issues` | 綜合偵測：留在頁底的標題（widow heading）、頁首短行、整頁留白、頁尾留白、block 重疊 |
 | `punct_check` | 掃 .tex source 找半形標點夾在 CJK 中間（`,;:?!()`）；不檢查註解、數學式與網址，不是 .tex 或讀不到的檔案會回報沒有檢查；給目錄時略過底下路徑含 `_archive` 的檔案，並在報告列出 |
+
+頁尾留白從頁尾與頁碼以上的最後一行量到頁底。`detect_layout_issues` 列出超過 35% 頁高、而且超過三行的頁面；`get_page_metrics` 超過 30% 就提醒。註腳、圖說也算一行，所以註腳上方的空白不會列出來。最後一行下面還有圖形或底色時照樣列出，並註明不一定是空白；投影片的底色與導覽符號也會這樣註明。旋轉過的頁面不量。
 
 `detect_layout_issues` 看每頁扣掉頁首、頁尾與頁碼之後的最後一行。字級比內文大，或整行粗體，就是標題。**標題下面接著圖或表的頁面沒有檢查**：最後一行是圖說、表格的列或圖裡的文字，看不出後面有沒有內文。報告的最後一行也會寫這件事。
 
@@ -133,7 +135,7 @@ compile_chunk("\\begin{vocabbox}{XXX}...\\end{vocabbox}", "/project/preamble.tex
 ```
 # 整本掃 layout 問題
 detect_layout_issues("/project/main.pdf", null)
-# → 報告留在頁底的標題 / 頁首短行 / 整頁留白 / block 重疊
+# → 報告留在頁底的標題 / 頁首短行 / 整頁留白 / 頁尾留白 / block 重疊
 
 # 偵測字疊
 find_overlaps("/project/main.pdf", "44-50", 4.0)
@@ -150,7 +152,7 @@ punct_check("/project/ch04_信度/ch04.tex")
 ```
 # 看頁面 layout 指標 → JSON-like 數據比看 PNG 透明
 get_page_metrics("/project/main.pdf", 187)
-# → 留白 78% / 末 block 在 25% 高度 → 提示「過度 \clearpage」
+# → 留白 78% / 最後一行距離頁底 75% → 提示「頁底大量留白」
 
 # 抽 block bbox + text
 extract_blocks("/project/main.pdf", 50)

@@ -36,6 +36,8 @@ struct TestPDF {
         case times = "Times-Roman"
         /// Not embedded and on no machine: PDFKit substitutes it, and its weight is lost.
         case missing = "NoSuchTestFont-Bold"
+        /// The default fonts of beamer. Not embedded here, and PDFKit substitutes them too.
+        case slide = "CMSS10", slideBold = "CMSSBX10"
         /// Bold. Some of its characters are read as marks and Chinese characters, see `markMap`.
         case marks = "Courier-Bold"
     }
@@ -69,7 +71,7 @@ struct TestPDF {
         objects.append("<< /Type /Pages /Kids [\(kids)] /Count \(pages.count) >>")
         for font in fonts {
             // A font outside the standard 14 needs widths and a descriptor, or PDFKit gives no text for it.
-            let metrics = font != .missing ? "" : """
+            let metrics = ![Font.missing, .slide, .slideBold].contains(font) ? "" : """
                 /FirstChar 32 /LastChar 126 /Widths [\(Array(repeating: "500", count: 95).joined(separator: " "))] \
                 /FontDescriptor << /Type /FontDescriptor /FontName /\(font.rawValue) /Flags 32 /ItalicAngle 0 \
                 /FontBBox [0 -200 1000 800] /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>

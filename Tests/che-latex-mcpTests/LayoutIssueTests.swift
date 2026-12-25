@@ -295,6 +295,22 @@ struct LayoutIssueTests {
         #expect(report.section(undecided) == nil)
     }
 
+    // spectra-scenario: layout-issues / The last line starts with a mark / an ordinary item on a slide
+    @Test("An ordinary item on a beamer slide in the default fonts is not listed when the slide also has bold text")
+    func anOrdinaryItemOnASlideWithBoldTextIsNotListed() throws {
+        let slide = { (number: Int, item: String) in
+            TestPDF.Page(items: [
+                .text("Note \(number).", y: 300, font: .slideBold),
+                .text("Some made up text for slide \(number) that runs on for a while.", y: 300, font: .slide, x: 120),
+                .text(">", y: 270, font: .marks), .text("Apples \(number) are made up", y: 270, font: .slide, x: 88),
+                .text(">", y: 250, font: .marks), .text(item, y: 250, font: .slide, x: 88),
+            ])
+        }
+        let report = try report([slide(1, "Pears are made up"), slide(2, "Figs are not real"), slide(3, "Plums")])
+        #expect(report.section(widow) == nil)
+        #expect(report.section(undecided) == nil)
+    }
+
     // spectra-scenario: layout-issues / The last line starts with a mark / another mark before type of unknown weight
     @Test("A last line of unknown weight that starts with a mark other than a bullet is undecided")
     func aLastLineOfUnknownWeightThatStartsWithAnotherMarkIsUndecided() throws {
@@ -343,6 +359,7 @@ struct LayoutIssueTests {
         #expect(try !isMark(first - 1) && !isMark(last + 1))
     }
 
+    // spectra-scenario: layout-issues / The last line starts with a mark / the range of the marks
     @Test("A number, a letter, a bracket or a dash without a space is not a mark", arguments: [
         "1. Idea", "（1）標題", "(a) Idea", "①標題", "❶標題", "§ 3 Idea", "-5 degrees", "*p-values", "「標題」之後", "“Idea” and more", "α and β", "∑ of parts", "#1 Idea", "",
     ])

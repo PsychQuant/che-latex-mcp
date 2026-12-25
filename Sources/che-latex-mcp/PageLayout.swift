@@ -320,12 +320,12 @@ final class PageLayout {
         return listMarks.contains { $0.contains(first) } || startsWithBullet(text)
     }
 
-    /// Whether the line starts with one of the marks LaTeX itself puts before list items. They stand before headings so
-    /// seldom that such a line is listed only when it is known to be bold or larger than the body text.
+    /// Whether the line starts with one of the marks LaTeX or beamer itself puts before list items. They stand before
+    /// headings so seldom that such a line is listed only when it is known to be bold or larger than the body text.
     private static func startsWithBullet(_ text: String) -> Bool {
         let start = Array(text.unicodeScalars.prefix(2))
         guard let first = start.first else { return false }
-        return "•·∗".unicodeScalars.contains(first)
+        return "•·∗▶".unicodeScalars.contains(first)
             || ("*-–—－−".unicodeScalars.contains(first) && start.count == 2 && start[1].properties.isWhitespace)
     }
 

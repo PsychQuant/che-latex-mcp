@@ -206,9 +206,11 @@ A list mark counts with or without a space after it. `*`, `-`, `–`, `—`, `�
 
 ---
 ### Requirement: The empty bottom of a page is measured from its last line
-`detect_layout_issues` and `get_page_metrics` SHALL measure the empty bottom of a page from the last line above its running footer and page number to the lower edge of the page, as a share of the height of the page. A note or a caption is a line like any other. On a page that has only running lines, or no text, the empty part SHALL begin under the running header, or at the upper edge when there is none.
+`detect_layout_issues` and `get_page_metrics` SHALL measure the empty bottom of a page from the last line above its running footer and page number to the lower edge of the page, as a share of the height of the page. A note or a caption is a line like any other, and pieces of text at the same height are one line. On a page that has only running lines, or no text, the empty part SHALL begin under the running header, or at the upper edge when there is none.
 
-`detect_layout_issues` SHALL list a page with more than three lines, running lines included, when that share is more than 35 percent. `get_page_metrics` SHALL give the share and SHALL warn when it is more than 30 percent. When something other than a thin rule is drawn between the last line and the running footer, both SHALL say so in place of the warning or next to the number: it can be a figure or a background, and the tools do not tell which. A rotated page SHALL NOT be measured, and `get_page_metrics` SHALL say so.
+A running footer is a page number, or lines that stand at the same height on a nearby page too, in the lowest fifth of the page: at most four lines, from the lowest. A line that stands higher is text, whether or not nearby pages have it. A nearby page that has every line of this page, and at most twice as many lines, shows the same page, as slides do that show one more item at a time: it SHALL NOT make a line a footer. When no other page shows the footer, as in a document of one page or when such slides begin the document, only a page number is left out.
+
+`detect_layout_issues` SHALL list a page with more than three lines, running lines included, when that share is more than 35 percent. `get_page_metrics` SHALL give the share and SHALL warn when it is more than 30 percent. When something other than a thin horizontal rule is drawn between the last line and the running footer, both SHALL say so in place of the warning or next to the number: it can be a figure or a background, and the tools do not tell which. A rotated page SHALL NOT be measured, and `get_page_metrics` SHALL say so.
 
 #### Scenario: Text ends high on the page
 - **WHEN** the last line above the running footer ends high on the page
@@ -225,9 +227,9 @@ A list mark counts with or without a space after it. `*`, `-`, `–`, `—`, `�
 - **THEN** only the second page is listed, and the distance on the last page is counted from the header
 
 ##### Example: a page of three lines
-- **GIVEN** a page with three lines and nothing else, as a title page
+- **GIVEN** a page with three lines and nothing else, as a title page, and a page with two lines and a footer in two parts at the same height
 - **WHEN** both tools are called
-- **THEN** `detect_layout_issues` does not list it, and `get_page_metrics` warns
+- **THEN** `detect_layout_issues` lists neither, and `get_page_metrics` warns for the first
 
 ##### Example: a note at the bottom
 - **GIVEN** a page with six lines at the top and a note in small type above the page number
@@ -238,6 +240,25 @@ A list mark counts with or without a space after it. `*`, `-`, `–`, `—`, `�
 - **GIVEN** a page whose lower left corner has the coordinates 300 and 300
 - **WHEN** `get_page_metrics` is called
 - **THEN** the distance is the same as on a page that begins at zero, and a drawing below the last line is mentioned
+
+#### Scenario: Nearby pages have the same lines
+- **WHEN** a nearby page has lines of the text of this page at the same height
+- **THEN** they are text, and only the footer is left out
+
+##### Example: a slide shown step by step
+- **GIVEN** a full page and then four pages with the same title and footer, which show one, two, three and four items from the top down
+- **WHEN** both tools are called
+- **THEN** the distance on each page is that of its last item
+
+##### Example: the same page twice
+- **GIVEN** two equal pages with four lines, the lowest 100 points above the lower edge, and no other page
+- **WHEN** both tools are called
+- **THEN** neither page is listed, and the distance on both is that of the lowest line
+
+##### Example: the same text under another title
+- **GIVEN** pages with different titles and the same three lines in the middle of the page
+- **WHEN** both tools are called
+- **THEN** the distance on each page is that of the lowest of these lines
 
 #### Scenario: A drawing stands under the text
 - **WHEN** something is drawn between the last line and the running footer

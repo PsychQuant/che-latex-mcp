@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: A heading at the bottom of a page is reported
-`detect_layout_issues` SHALL look at the last line of each checked page, without running headers, running footers and page numbers. It SHALL report the line as a widow heading when the line does not end with a full stop, a comma, a colon or a semicolon, does not start with the mark of a list item, is not a caption, and its font is larger than the body text or the line is bold in a document whose body text is not. A caption starts with 圖, 表, Figure, Fig. or Table and a number. Type smaller than the body text is not a heading. A line is bold when none of its letters is known to be regular and at least half of them are known to be bold. The answer for a page SHALL NOT depend on the page range that was asked for.
+`detect_layout_issues` SHALL look at the last line of each checked page, without running headers, running footers and page numbers. It SHALL report the line as a widow heading when the line does not end with a full stop, a comma, a colon or a semicolon, does not start with the mark of a list item, is not a caption, and its font is larger than the body text or the line is bold in a document whose body text is not. A list item starts with one mark such as `•`, `▶`, `→`, `★` or `✓` (bullets, arrows, geometric shapes, stars, ticks and other dingbats), with or without a space after it, or with an asterisk or a dash and a space. A number or a letter, as in `1.`, `(a)` or `①`, is not such a mark, and neither are two marks in a row. A caption starts with 圖, 表, Figure, Fig. or Table and a number. Type smaller than the body text is not a heading. A line is bold when none of its letters is known to be regular and at least half of them are known to be bold. The answer for a page SHALL NOT depend on the page range that was asked for.
 
 #### Scenario: The last line is a heading
 - **WHEN** the last line above the page number is a heading
@@ -38,6 +38,20 @@
 - **WHEN** `detect_layout_issues` is called
 - **THEN** widow heading lists the page with `Mix`; `xii` is taken for a page number
 
+#### Scenario: The last line is a list item
+- **WHEN** the last line above the page number starts with the mark of a list item
+- **THEN** the page is neither listed under widow heading nor as undecided
+
+##### Example: the mark of a beamer list
+- **GIVEN** a page that ends with `▶ The key idea`, bold in the size of the body text or larger
+- **WHEN** `detect_layout_issues` is called
+- **THEN** the page is neither listed under widow heading nor as undecided
+
+##### Example: marks
+- **GIVEN** the lines `▶ Key idea`, `▶重點`, `•Key idea`, `◆ 重點`, `★ 重點`, `→Idea`, `➤ Idea`, `✓ Idea` and `– Idea`
+- **WHEN** each is the last line of a page
+- **THEN** none of them is a heading
+
 ---
 ### Requirement: An undecided page is listed with the reason
 `detect_layout_issues` SHALL list a page as undecided, with the reason, when one of these conditions holds. The list is closed.
@@ -46,7 +60,7 @@
 2. The page has graphics but no readable text, running lines aside.
 3. The page has a larger or bold last line and no body text to compare it with.
 4. The last line above small type is a short line that may be a heading, it is not bold, and the weight of one of its letters is not known on this machine.
-5. The last line above small type is a short line that may be a heading, and it is bold in part, in a document whose body text is not bold.
+5. The last line above small type is a short line that may be a heading, it is bold in part, and the weight of each of its letters is known, in a document whose body text is not bold.
 6. The last line above small type is a short line that may be a heading, and it is larger than the body text, but the document also has running text in that size.
 7. A larger or bold last line fills the whole width.
 8. Small type stands below a larger or bold last line, whatever the number of its lines. Small type that fills more than a third of the height of the page is text, not a note.
@@ -91,6 +105,12 @@ A page larger than 14,400 points on a side, which the PDF format does not allow,
 | a bold word and a longer regular part | bold in part |
 | a bold number and one regular letter | bold in part |
 | a part in a font that is not on this machine and a longer part in one that is | weight |
+| a bold word and a longer part in a font that is not on this machine | weight |
+
+##### Example: a line of unknown weight in a document whose text is bold
+- **GIVEN** a document whose body text is bold, and a page that ends with a short line of two bold letters and a longer part in a font that is not on this machine
+- **WHEN** `detect_layout_issues` is called
+- **THEN** the page is listed as undecided because of the weight
 
 ##### Example: a page larger than the format allows
 - **GIVEN** a page of 200,000 points on each side that ends with a heading
@@ -117,9 +137,9 @@ A page larger than 14,400 points on a side, which the PDF format does not allow,
 
 ---
 ### Requirement: A figure or a table below a heading is not judged
-A page whose last line is a caption, a row of a table or a label in a figure SHALL be judged by that line alone. The tool does not look for a heading above it. Every report of `detect_layout_issues`, with or without findings, SHALL say that pages on which a figure or a table follows a heading were not checked.
+A page whose last line is a caption, a row of a table or a label in a figure SHALL be judged by that line alone. The tool does not look for a heading above it. Every report of `detect_layout_issues`, with or without findings, SHALL say that pages on which a figure or a table follows a heading were not checked, and that a bold row of a table or bold text in a figure at the bottom of a page is reported as a heading.
 
-A bold or larger line that is the last text in a figure without a caption is taken for a heading; `README.md` SHALL say so.
+A PDF does not tell some lines from a heading: a bold or larger last row of a table, a bold or larger last text in a figure without a caption, and a bold or larger list item that starts with a number or whose mark has no text in the PDF. They are reported as headings; `README.md` SHALL say so.
 
 #### Scenario: A figure or a table below a heading
 - **WHEN** a figure or a table stands below a heading at the bottom of a page
@@ -134,3 +154,8 @@ A bold or larger line that is the last text in a figure without a caption is tak
 - **GIVEN** three pages of body text, with or without a heading at the bottom of page 2
 - **WHEN** `detect_layout_issues` is called
 - **THEN** the report says once that pages on which a figure or a table follows a heading were not checked
+
+##### Example: a bold row at the bottom of a table
+- **GIVEN** a page that ends with a table under the title `Table 1 Caption`, with the bold last row `Total 3 4`
+- **WHEN** `detect_layout_issues` is called
+- **THEN** widow heading lists the row, and the report says that bold rows of tables are reported as headings, as does a report without findings

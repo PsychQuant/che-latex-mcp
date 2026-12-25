@@ -58,7 +58,7 @@
 
 Mathematics is what stands in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the environments `math`, `displaymath`, `equation`, `align`, `alignat`, `flalign`, `gather`, `multline` and `eqnarray`, with or without `*`. A mark, or the `\begin` of an environment, SHALL open mathematics only when its closing mark stands in the same paragraph and the same group in braces. Otherwise it SHALL NOT hide any text.
 
-`%` and `$` SHALL be ordinary characters in the last argument of `\verb`, `\Verb`, `\spverb`, `\lstinline`, `\mintinline` and `\mint`, in the first argument of `\url`, `\nolinkurl`, `\path` and `\href`, and in the environments `verbatim`, `Verbatim` and `filecontents`, with or without `*`, `BVerbatim`, `LVerbatim`, `spverbatim`, `alltt`, `lstlisting`, `minted` and `tcblisting`. The address of `\url`, `\nolinkurl` and `\path` stands in braces or between two `|`, that of `\href` in braces. A command of one of these names that is followed by anything else, such as the `\path` of a TikZ drawing, has no address. The `comment` environment begins where `\begin{comment}` is the first thing on its line; within a line, as in the definition of a macro, it hides nothing. These lists are closed: commands and environments that a document defines itself are read as ordinary LaTeX.
+`%` and `$` SHALL be ordinary characters in the last argument of `\verb`, `\Verb`, `\spverb`, `\lstinline`, `\mintinline` and `\mint`, in the first argument of `\url`, `\nolinkurl`, `\path` and `\href`, and in the environments `verbatim`, `Verbatim` and `filecontents`, with or without `*`, `BVerbatim`, `LVerbatim`, `spverbatim`, `alltt`, `lstlisting`, `minted` and `tcblisting`. The address of `\url`, `\nolinkurl` and `\path` stands in braces or between two `|`, that of `\href` in braces. A command of one of these names that is followed by anything else, such as the `\path` of a TikZ drawing, has no address. The `comment` environment begins where `\begin{comment}` is the first thing on its line; within a line it hides nothing. It also hides nothing when the group in braces that holds it ends before `\end{comment}`, as in the definition of a macro. These lists are closed: commands and environments that a document defines itself are read as ordinary LaTeX.
 
 #### Scenario: Marks that open nothing
 - **WHEN** a line holds an escaped or unpaired mark
@@ -84,6 +84,11 @@ Mathematics is what stands in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the e
 - **WHEN** the source is scanned
 - **THEN** the comma on line 2 is reported
 
+##### Example: a macro defined over several lines
+- **GIVEN** `\newcommand{\note}{%`, a line `\begin{comment}}`, a line `甲,乙`, and a complete `comment` environment below it
+- **WHEN** the source is scanned
+- **THEN** the comma is reported
+
 #### Scenario: Text that is skipped
 - **WHEN** punctuation stands in mathematics, in a comment or in a URL
 - **THEN** it is not reported
@@ -106,6 +111,11 @@ Mathematics is what stands in `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the e
 ##### Example: a control symbol and the comment environment
 - **GIVEN** `甲\,乙`, and `註:說明` in a `comment` environment
 - **WHEN** each source is scanned
+- **THEN** nothing is reported
+
+##### Example: a comment environment in a group
+- **GIVEN** a complete `comment` environment that holds `註:說明`, inside a pair of braces
+- **WHEN** the source is scanned
 - **THEN** nothing is reported
 
 ##### Example: a path of a drawing

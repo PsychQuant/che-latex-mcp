@@ -331,6 +331,18 @@ struct LayoutIssueTests {
         #expect(PageLayout.startsWithListMark(text))
     }
 
+    // spectra-scenario: layout-issues / A mark at the start of a line
+    @Test("The first and the last character of each range are marks, and the ones beside it are not", arguments: [
+        (0x2190, 0x21FF), (0x25A0, 0x2775), (0x2794, 0x27BF), (0x27F0, 0x27FF), (0x2900, 0x29FF), (0x2B00, 0x2BFF), (0x1F300, 0x1FAFF),
+        (0x2022, 0x2023), (0x2043, 0x2043), (0x00B7, 0x00B7), (0x30FB, 0x30FB), (0x203B, 0x203B), (0x00BB, 0x00BB), (0x20DD, 0x20DD),
+        (0x2217, 0x2219), (0x2295, 0x2299), (0x22B2, 0x22B5), (0x22C4, 0x22C6),
+    ] as [(UInt32, UInt32)])
+    func theFirstAndTheLastCharacterOfEachRangeAreMarks(first: UInt32, last: UInt32) throws {
+        let isMark = { (value: UInt32) in try PageLayout.startsWithListMark("\(#require(Unicode.Scalar(value))) Idea") }
+        #expect(try isMark(first) && isMark(last))
+        #expect(try !isMark(first - 1) && !isMark(last + 1))
+    }
+
     @Test("A number, a letter, a bracket or a dash without a space is not a mark", arguments: [
         "1. Idea", "（1）標題", "(a) Idea", "①標題", "❶標題", "§ 3 Idea", "-5 degrees", "*p-values", "「標題」之後", "“Idea” and more", "α and β", "∑ of parts", "#1 Idea", "",
     ])

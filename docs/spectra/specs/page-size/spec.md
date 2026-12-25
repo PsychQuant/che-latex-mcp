@@ -7,9 +7,9 @@ A PDF can state any number as the size of a page. This capability says which siz
 ## Requirements
 
 ### Requirement: A page whose size cannot be used is named with the reason
-The size of a page cannot be used when its width or its height is 0, or when an edge of the page lies more than 10,000,000 points from the origin. For such a page `get_page_metrics`, `extract_blocks` and `preview_page` SHALL return an error with ❌, the number of the page and the reason. `get_document_info` SHALL give the reason in the place of the size of the first page. `detect_layout_issues`, `find_overlaps`, `compare_pdfs`, `compile_diff` and `preview_range` SHALL leave the page out, list it with the reason, and process the other pages. For `compare_pdfs` and `compile_diff`, a page is left out when its size cannot be used in one of the two PDFs, and the report SHALL say in which.
+The size of a page cannot be used when its width or its height is 0, or when an edge of the page lies more than 10,000,000 points from the origin. For such a page `get_page_metrics`, `extract_blocks` and `preview_page` SHALL return an error with ❌, the number of the page and the reason. `get_document_info` SHALL give the reason in the place of the size of the first page. `detect_layout_issues`, `find_overlaps`, `compare_pdfs`, `compile_diff` and `preview_range` SHALL leave the page out, list it with the reason, and process the other pages. For `compare_pdfs` and `compile_diff`, a page is left out when its size cannot be used in one of the two PDFs, and the report SHALL say in which, or in both.
 
-When pages are left out and the others have no findings, the report SHALL say that it speaks of the checked pages. When no page is left, the report SHALL say with ❌ that no page was checked, compared or written, SHALL NOT contain ✅, and no output directory SHALL be made for it. The size of a page SHALL NOT end the server.
+When pages are left out and the others have no findings, the report SHALL say that it speaks of the checked pages. When no page is left, the report SHALL say with ❌ that no page was checked, compared or written, SHALL NOT contain ✅, and no output directory SHALL be made for it. The size of a page, and the size and the place of text on it, SHALL NOT end the server.
 
 #### Scenario: The size of a page cannot be used
 - **WHEN** a tool is called on a PDF with such a page
@@ -49,9 +49,18 @@ When pages are left out and the others have no findings, the report SHALL say th
 - **WHEN** `get_page_metrics` is called
 - **THEN** the sizes are 595 × 20000 and 595 × 842
 
+#### Scenario: Text is far larger than the page
+- **WHEN** an ordinary page holds text whose size or place does not fit in a 64-bit integer
+- **THEN** `extract_blocks` gives its size and place, and the server answers the next call
+
+##### Example: a glyph of 1.8e19 points
+- **GIVEN** a page of 595 × 842 points with some lines and one glyph of 18,014,398,509,481,984,000 points
+- **WHEN** `extract_blocks`, `get_page_metrics`, `find_overlaps` and `detect_layout_issues` are called
+- **THEN** each returns its report, and that of `extract_blocks` gives the height 18014398509481984000
+
 ---
 ### Requirement: An image is made only in a size that can be held
-`preview_page`, `preview_range`, `compare_pdfs` and `compile_diff` SHALL make no image of a page when it would have less than 1 pixel on a side, or more pixels than 28,800 × 28,800. That is the largest page of the PDF format, 14,400 points on each side, at a scale of 2. The report SHALL name the page and the reason as for a page whose size cannot be used. A `scale` SHALL NOT end the server.
+`preview_page`, `preview_range`, `compare_pdfs`, `compile_diff` and `compile_chunk` SHALL make no image of a page when it would have less than 1 pixel on a side, more than 200,000 pixels on a side, or more pixels than 28,800 × 28,800. The last is the largest page of the PDF format, 14,400 points on each side, at a scale of 2. The report SHALL name the page and the reason as for a page whose size cannot be used. For `compile_chunk`, which has one page, it SHALL say that the fragment was compiled, give the reason why there is no image, and give the path of the PDF. A `scale` SHALL NOT end the server.
 
 #### Scenario: An image is too large or empty
 - **WHEN** the size of a page times the scale is outside these limits
@@ -59,18 +68,36 @@ When pages are left out and the others have no findings, the report SHALL say th
 
 ##### Example: scales
 - **GIVEN** a page of 595 × 842 points
-- **WHEN** `preview_range` is called with the scale 50, 1e18, 1e300, 0, -1 or -1e300
+- **WHEN** `preview_range` is called with the scale 50, 1e18, 1e300, 0.001, 0, -1 or -1e300
 - **THEN** the report says with ❌ that no page was written, because the image is too large for the first three and less than 1 pixel for the others
+
+##### Example: a fragment larger than an image can be
+- **GIVEN** a fragment that a TeX engine turns into a page of 10,000 × 10,000 points
+- **WHEN** `compile_chunk` is called
+- **THEN** the report says that no image was made because it would be 30000 × 30000 pixels, and gives the path of the PDF
 
 ---
 ### Requirement: Sizes are those of the whole sheet
-`get_page_metrics`, `extract_blocks` and `detect_layout_issues` SHALL take the size of a page, the places on it and the ratios from its `MediaBox`, whatever its `CropBox` is. `README.md` SHALL say so.
+`get_page_metrics`, `extract_blocks` and `detect_layout_issues` SHALL take the size of a page, the places on it and the ratios from its `MediaBox`, whatever its `CropBox` is. Text outside the `CropBox` is not read and SHALL NOT count. `README.md` SHALL say both.
 
 #### Scenario: A page has a crop box
 - **WHEN** a page has a `CropBox` smaller than its `MediaBox`
-- **THEN** the report is the one on the page without the crop box
+- **THEN** the report is the one on the whole sheet without the text outside the crop box
 
-##### Example: the same page with and without one
-- **GIVEN** a page of 595 × 842 points, and the same page with the crop box `0 300 595 842`
-- **WHEN** `get_page_metrics` and `detect_layout_issues` are called on each
+##### Example: a line outside the crop box
+- **GIVEN** a page of 595 × 842 points with ten lines above y = 500, a line at y = 150 and the crop box `0 300 595 842`, and the page without that line and without the crop box
+- **WHEN** `get_page_metrics`, `extract_blocks` and `detect_layout_issues` are called on each
 - **THEN** the reports on the two are the same
+
+---
+### Requirement: A page that was not compared is not reported as unchanged
+When the images of a page in the two PDFs differ in width or height, `compare_pdfs` and `compile_diff` SHALL list the page among those with differences, with both sizes, and SHALL say that its pixels were not compared. When an image of a page cannot be made or read, the report SHALL list the page as not compared, as for a page whose size cannot be used.
+
+#### Scenario: Two pages have different sizes
+- **WHEN** a page is larger in one of the two PDFs
+- **THEN** it is listed as different
+
+##### Example: a longer page
+- **GIVEN** two PDFs with the same page 1, whose page 2 is 595 × 842 points in one and 595 × 900 in the other
+- **WHEN** `compare_pdfs` is called
+- **THEN** the report lists page 2 with both sizes as the one page with differences, and shows no ✅

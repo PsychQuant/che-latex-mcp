@@ -208,7 +208,9 @@ A list mark counts with or without a space after it. `*`, `-`, `–`, `—`, `�
 ### Requirement: The empty bottom of a page is measured from its last line
 `detect_layout_issues` and `get_page_metrics` SHALL measure the empty bottom of a page from the last line above its running footer and page number to the lower edge of the page, as a share of the height of the page. A note or a caption is a line like any other, and pieces of text at the same height are one line. On a page that has only running lines, or no text, the empty part SHALL begin under the running header, or at the upper edge when there is none.
 
-A running footer is a page number, or lines that stand at the same height on a nearby page too, in the lowest fifth of the page: at most four lines, from the lowest. A line that stands higher is text, whether or not nearby pages have it. A nearby page that has every line of this page, and at most twice as many lines, shows the same page, as slides do that show one more item at a time: it SHALL NOT make a line a footer. When no other page shows the footer, as in a document of one page or when such slides begin the document, only a page number is left out.
+A running footer is a page number, or lines that stand at the same height on another page nearby too, in the lowest fifth of the page, counted from the lowest line up. When more than four lines in a row are such lines, the page number included, they are text, and only a page number that is the lowest line is left out. A line that stands higher than that fifth is text, whether or not nearby pages have it.
+
+Pages in a row show the same page when each has every line of the one before it, or each has every line of the one after it, and at most twice as many lines, as slides do that show one more item at a time. The pages nearby are the two nearest on each side that do not show the same page as this one, at most 40 pages away: pages that show the same page SHALL NOT make a line a footer. When no other page shows the footer, as in a document of one page or of one such slide, only a page number is left out.
 
 `detect_layout_issues` SHALL list a page with more than three lines, running lines included, when that share is more than 35 percent. `get_page_metrics` SHALL give the share and SHALL warn when it is more than 30 percent. When something other than a thin horizontal rule is drawn between the last line and the running footer, both SHALL say so in place of the warning or next to the number: it can be a figure or a background, and the tools do not tell which. A rotated page SHALL NOT be measured, and `get_page_metrics` SHALL say so.
 
@@ -249,6 +251,16 @@ A running footer is a page number, or lines that stand at the same height on a n
 - **GIVEN** a full page and then four pages with the same title and footer, which show one, two, three and four items from the top down
 - **WHEN** both tools are called
 - **THEN** the distance on each page is that of its last item
+
+##### Example: a note on every step of a slide
+- **GIVEN** a full page, then six pages with the same title, note and footer that show one to six items, and then a full page
+- **WHEN** both tools are called
+- **THEN** none is listed, and the distance on each of the six pages is that of the note
+
+##### Example: a page of running lines between short pages
+- **GIVEN** five pages with the same header and footer, the third with nothing else and the others with one line of text
+- **WHEN** `get_page_metrics` is called for the third page
+- **THEN** the distance is counted from the header
 
 ##### Example: the same page twice
 - **GIVEN** two equal pages with four lines, the lowest 100 points above the lower edge, and no other page

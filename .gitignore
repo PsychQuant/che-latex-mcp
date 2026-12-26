@@ -6,3 +6,6 @@ Package.resolved
 
 # Spectra app data
 .spectra/
+
+# Made by the release targets of the Makefile
+release-artifacts/

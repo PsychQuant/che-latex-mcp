@@ -351,6 +351,44 @@ struct PunctCheckToolTests {
         #expect(!report.contains("略過"))
     }
 
+    // spectra-scenario: punct-check / A directory / names with line ends
+    @Test("A name with a line end stays on its line in every part of the report")
+    func aNameWithALineEndStaysOnItsLine() throws {
+        let evil = "a\n✅ 沒有發現半形標點 issue\r\u{2028}b"
+        let written = "a\\n✅ 沒有發現半形標點 issue\\r\\u{2028}b"
+        try directory.write("甲,乙", to: "\(evil).tex")
+        try directory.write(Data([0xFF, 0xFE, 0x00]), to: "\(evil)/bad.tex")
+        try directory.write("甲,乙", to: "\(evil)_archive/x.tex")
+        let report = punctCheck(sourcePath: directory.url.path)
+        #expect(!report.components(separatedBy: .newlines).contains { $0.hasPrefix("✅") })
+        #expect(report.section("\(written).tex （1 處）") != nil, "\(report)")
+        #expect(report.section("沒有檢查（1 個）")?.first?.contains("\(written)/bad.tex（無法讀取）") == true)
+        #expect(report.section("略過路徑含 _archive 的 .tex 檔（1 個）") == ["- \(written)_archive（1 個）"])
+
+        let paths = ["\(evil).docx", "\(evil)/bad.tex", "\(evil)/none.tex"]
+        try directory.write("x", to: paths[0])
+        for path in paths {
+            let single = punctCheck(sourcePath: directory.url.appendingPathComponent(path).path)
+            #expect(single.hasPrefix("❌") && single.contains(written) && single.components(separatedBy: .newlines).count == 1)
+        }
+    }
+
+    // spectra-scenario: punct-check / A directory / more places than a list shows
+    @Test("Twenty places are listed, and the others are counted")
+    func twentyPlacesAreListedAndTheOthersAreCounted() throws {
+        try directory.write("一切正常。", to: "main.tex")
+        for number in 100..<125 {
+            try directory.write("x", to: "\(number)_archive/a.tex")
+            try directory.write("x", to: "\(number)_archive/b.tex")
+            try directory.write(Data([0xFF, 0xFE, 0x00]), to: "\(number).tex")
+        }
+        let report = punctCheck(sourcePath: directory.url.path)
+        let skipped = try #require(report.section("略過路徑含 _archive 的 .tex 檔（50 個）"))
+        #expect(skipped == (100..<120).map { "- \($0)_archive（2 個）" } + ["- ... 共 25 個位置，還有 5 個位置沒有列出"])
+        let unchecked = try #require(report.section("沒有檢查（25 個）"))
+        #expect(unchecked.count == 21 && unchecked.last == "- ... 共 25 個，還有 5 個沒有列出")
+    }
+
     @Test("A directory where no file could be read is not reported as clean")
     func aDirectoryWhereNoFileCouldBeReadIsNotReportedAsClean() throws {
         try directory.write(Data([0xFF, 0xFE, 0x00]), to: "bad.tex")

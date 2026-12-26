@@ -1,4 +1,6 @@
 import Foundation
+import MCP
+import PDFKit
 import Testing
 @testable import che_latex_mcp
 
@@ -87,14 +89,14 @@ struct PageRangeTests {
     @Test("A page is used exactly when a part names it, and every other part is listed")
     func aPageIsUsedExactlyWhenAPartNamesIt() throws {
         var generator = SeededGenerator(state: 3)
-        let characters = Array("0123456789123456789-----,,,,  x")
+        let characters = Array("0123456789123456789-----,,,,  \nx")
         for _ in 0..<3_000 {
             let text = String((0..<Int.random(in: 0...14, using: &generator)).map { _ in
                 characters.randomElement(using: &generator)!
             })
-            let parts = text.components(separatedBy: ",").filter { $0.contains { $0 != " " } }
+            let parts = text.components(separatedBy: ",").filter { $0.contains { !$0.isWhitespace } }
             let ranges = parts.map { part -> (Int, Int)? in
-                guard let match = part.wholeMatch(of: #/ *(\d+) *(?:- *(\d+) *)?/#), let first = Int(match.1) else { return nil }
+                guard let match = part.wholeMatch(of: #/\s*(\d+)\s*(?:-\s*(\d+)\s*)?/#), let first = Int(match.1) else { return nil }
                 return (first, match.2.flatMap { Int($0) } ?? first)
             }
             let selection = PageSelection(text, pageCount: 12)
@@ -103,7 +105,7 @@ struct PageRangeTests {
                 range.map { !($0.0 >= 1 && $0.0 <= $0.1 && $0.1 <= 12) } ?? true
             }
             #expect(selection.pages == named, "\(text)")
-            #expect(selection.unused.map(\.text) == others.map { $0.0.trimmingCharacters(in: .whitespaces) }, "\(text)")
+            #expect(selection.unused.map(\.text) == others.map { $0.0.trimmingCharacters(in: .whitespacesAndNewlines) }, "\(text)")
         }
     }
 
@@ -117,11 +119,104 @@ struct PageRangeTests {
         #expect(listed(in: report).first?[1].contains("兩個 PDF 都有的頁是 1 到 3") == true)
     }
 
+    // spectra-scenario: page-range / A part that is not used as written / numbers of any length
+    @Test("The reason for a part is right whatever the length of its numbers", arguments: [
+        ("99999999999999999999999-99999999999999999999998", "起頁比終頁大"),
+        ("99999999999999999999998-99999999999999999999999", "超出範圍，這份 PDF 的頁是 1 到 5"),
+        ("100000000000000000000-99999999999999999999", "起頁比終頁大"),
+        ("0000000000000000000000007-5", "起頁比終頁大"),
+        ("0000-0000", "超出範圍，這份 PDF 的頁是 1 到 5"),
+    ])
+    func theReasonForAPartIsRight(range: String, reason: String) {
+        let selection = PageSelection(range, pageCount: 5)
+        #expect(selection.pages.isEmpty)
+        #expect(selection.unused == [.init(text: range, reason: reason)])
+        #expect(PageSelection("0000000000000000000000002-03", pageCount: 5).pages == [2, 3])
+    }
+
+    // spectra-scenario: page-range / A part that is not used as written / line ends in a range
+    @Test("A line end around a number means nothing, and a listed part stays on its line", arguments: Tool.allCases)
+    func aLineEndAroundANumberMeansNothing(tool: Tool) throws {
+        let files = try pdfs(5)
+        let report = call(tool, files.after, before: files.before, range: "\n1\r\n-\n2\n,x\n✅ 沒有問題\n# 標題\u{2028}")
+        #expect(pages(in: report) == [1, 2])
+        #expect(listed(in: report) == [["x\\n✅ 沒有問題\\n# 標題", "不是頁碼，也不是「起頁-終頁」"]])
+        #expect(!report.components(separatedBy: .newlines).contains { $0.hasPrefix("✅ 沒有問題") || $0.hasPrefix("# 標題") })
+    }
+
+    // spectra-scenario: page-range / A part that is not used as written / more parts than a list shows
+    @Test("Twenty parts are listed, and the others are counted", arguments: [(20, nil), (21, 1), (5_000, 4_980)] as [(Int, Int?)])
+    func twentyPartsAreListedAndTheOthersAreCounted(count: Int, hidden: Int?) throws {
+        let report = call(.overlaps, try pdfs(2).after, range: "1," + (1...count).map { "x\($0)" }.joined(separator: ","))
+        #expect(report.contains("page_range 有 \(count) 段沒有照寫的檢查"))
+        #expect(listed(in: report).map(\.[0]) == (1...min(count, 20)).map { "x\($0)" })
+        #expect(report.contains("沒有列出") == (hidden != nil))
+        if let hidden { #expect(report.contains("- ... 共 \(count) 段，還有 \(hidden) 段沒有列出")) }
+    }
+
+    @Test("A listed part is cut to 40 characters, marks on a letter included")
+    func aListedPartIsCut() {
+        let long = "x" + String(repeating: "\u{301}", count: 100_000)
+        let line = PageSelection("1,\(long)", pageCount: 5).notes("檢查").first { $0.contains("「") }
+        #expect(line?.split(separator: "」").first?.unicodeScalars.count == "- 「".unicodeScalars.count + 40)
+    }
+
+    // spectra-scenario: page-range / A part that is not used as written / many parts that name the same pages
+    @Test("Parts that name the same pages cost no more than their number", .timeLimit(.minutes(1)))
+    func partsThatNameTheSamePagesCostNoMoreThanTheirNumber() {
+        // Going through every page of every part is 200 million steps, which takes minutes.
+        let text = Array(repeating: "1-10000", count: 20_000).joined(separator: ",")
+        #expect(PageSelection(text, pageCount: 10_000).pages == Array(1...10_000))
+    }
+
+    // spectra-scenario: page-range / A range that is not text / values and their parts
+    @Test("A range that is not text is read as numbers or listed, not passed over", arguments: [
+        (.int(2), [2], []), (.double(2), [2], []), (.array([1, 4]), [1, 4], []), (.array(["1-2", 5]), [1, 2, 5], []),
+        (.int(-1), [], ["-1"]), (.double(1.5), [], ["1.5"]), (.double(1e20), [], ["100000000000000000000"]), (.bool(true), [], ["true"]), (.array([1, nil]), [1], ["null"]),
+        (.object(["from": 1]), [], ["不是文字的值"]), (.data(Data("5".utf8)), [], ["data:"]), (.array([]), [], []), (.string("3"), [3], []),
+    ] as [(Value, [Int], [String])])
+    func aRangeThatIsNotTextIsReadAsNumbersOrListed(value: Value, pages: [Int], listed: [String]) throws {
+        let selection = PageSelection(try #require(value.pageRange), pageCount: 5)
+        #expect(selection.pages == pages)
+        #expect(selection.unused.map(\.text) == listed)
+        if value == .double(1e20) { #expect(selection.unused.first?.reason.hasPrefix("超出範圍") == true) }
+        if value == .array([]) { #expect(selection.notes("檢查") == ["❌ 沒有檢查任何一頁：page_range 是空的"]) }
+        #expect(Value.null.pageRange == nil)
+    }
+
+    /// Values as a client sends them: `text` is what the report lists, or nil when page 2 of five is all that is processed.
+    @Test("Every tool reads the value a client sends", arguments: [
+        (2, nil), ([2], nil), (1e20, "「100000000000000000000」：超出範圍"), (true, "「true」"), (["from": 1], "「不是文字的值」"),
+        ("data:,5", "「data:」"), ([], "page_range 是空的"),
+    ] as [(Value, String?)])
+    func everyToolReadsTheValueAClientSends(value: Value, text: String?) async throws {
+        let files = try pdfs(5)
+        let server = await LatexMCP.makeServer()
+        let client = Client(name: "test", version: "1")
+        let (clientSide, serverSide) = await InMemoryTransport.createConnectedPair()
+        try await server.start(transport: serverSide)
+        _ = try await client.connect(transport: clientSide)
+        // `compile_diff` is not here, because it needs an installed LaTeX. The range is read once for all tools.
+        for (tool, arguments) in [
+            ("detect_layout_issues", ["pdf_path": .string(files.after)]),
+            ("find_overlaps", ["pdf_path": .string(files.after)]),
+            ("compare_pdfs", ["before_pdf": .string(files.before), "after_pdf": .string(files.after), "output_dir": .string(output)]),
+            ("preview_range", ["pdf_path": .string(files.after), "output_dir": .string(output), "scale": 0.2]),
+        ] as [(String, [String: Value])] {
+            let answer = try await client.callTool(name: tool, arguments: arguments.merging(["page_range": value]) { $1 })
+            guard case let .text(report, _, _)? = answer.content.first else { Issue.record("no text from \(tool)"); continue }
+            #expect(pages(in: report) == (text == nil ? [2] : []), "\(tool)")
+            if let text { #expect(report.contains("❌") && report.contains(text), "\(tool): \(report)") }
+        }
+        await client.disconnect()
+        await server.stop()
+    }
+
     // MARK: A report says that no page was processed
 
     // spectra-scenario: page-range / No page is left / ranges without a page
     @Test("A range that names no page is an error, not a clean report", arguments: Tool.allCases, [
-        "7-5", "5-", "-5", "3-4-5", "90-95", "0", "abc", "３", "", " , ",
+        "7-5", "5-", "-5", "3-4-5", "90-95", "0", "abc", "３", "5\u{301}", "", " , ", " \n,\n",
     ])
     func aRangeThatNamesNoPageIsAnError(tool: Tool, range: String) throws {
         let files = try pdfs(5)
@@ -129,7 +224,7 @@ struct PageRangeTests {
         #expect(report.contains(/❌ 沒有(檢查|比較|輸出)任何一頁/))
         #expect(!report.contains("✅"))
         #expect(pages(in: report).isEmpty)
-        if range.allSatisfy({ " ,".contains($0) }) {
+        if range.allSatisfy({ " ,\n".contains($0) }) {
             #expect(report.contains("page_range 是空的"))
         } else {
             #expect(listed(in: report).map(\.[0]) == [range])
@@ -158,6 +253,12 @@ struct PageRangeTests {
             #expect(report.contains("密碼"))
             #expect(!report.contains("✅"))
         }
+    }
+
+    @Test("A document that opens and has no pages gives the reason")
+    func aDocumentThatOpensAndHasNoPagesGivesTheReason() {
+        // PDFKit does not open a file without pages, so that only a document made in memory gets here.
+        #expect(PDFDocument().unreadableReason == "這份 PDF 沒有任何一頁")
     }
 
     // spectra-scenario: page-range / The document has no page to read / a PDF without pages

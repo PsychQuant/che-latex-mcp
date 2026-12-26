@@ -598,10 +598,10 @@ func punctCheck(sourcePath: String) -> String {
     let url = URL(fileURLWithPath: sourcePath)
     var isDir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: sourcePath, isDirectory: &isDir) else {
-        return "❌ 找不到 \(sourcePath)"
+        return "❌ 找不到 \(ReportList.oneLine(sourcePath))"
     }
     guard isDir.boolValue || isTexFile(url) else {
-        return "❌ 沒有檢查 \(sourcePath)：punct_check 只讀 .tex 檔"
+        return "❌ 沒有檢查 \(ReportList.oneLine(sourcePath))：punct_check 只讀 .tex 檔"
     }
 
     var files = [url]
@@ -626,7 +626,7 @@ func punctCheck(sourcePath: String) -> String {
         checked += 1
         let issues = SourceCheck.halfwidthPunctuation(in: content)
         if issues.isEmpty { continue }
-        result.append("## \(file.lastPathComponent) （\(issues.count) 處）")
+        result.append("## \(ReportList.oneLine(file.lastPathComponent)) （\(issues.count) 處）")
         for issue in issues.prefix(15) {
             result.append("- L\(issue.line):C\(issue.col)  '\(issue.found)' → '\(issue.suggested)'  「\(issue.excerpt)」")
         }
@@ -637,7 +637,7 @@ func punctCheck(sourcePath: String) -> String {
     }
 
     if !isDir.boolValue && checked == 0 {
-        return "❌ 無法讀取 \(sourcePath)，沒有檢查（不是 UTF-8 文字檔，或沒有讀取權限）"
+        return "❌ 無法讀取 \(ReportList.oneLine(sourcePath))，沒有檢查（不是 UTF-8 文字檔，或沒有讀取權限）"
     }
     if totalIssues > 0 {
         result.append("\n總計 \(totalIssues) 處（\(checked) 個檔案掃過）")
@@ -650,11 +650,12 @@ func punctCheck(sourcePath: String) -> String {
     }
     if !unchecked.isEmpty {
         result.append("\n## ⚠️ 沒有檢查（\(unchecked.count) 個）")
-        result += unchecked.map { "- \($0)" }
+        result += ReportList.lines(unchecked.map(ReportList.oneLine), unit: "個")
     }
     if !skipped.isEmpty {
         result.append("\n## ℹ️ 略過路徑含 _archive 的 .tex 檔（\(skipped.count) 個）")
-        result += Dictionary(grouping: skipped) { $0 }.sorted { $0.key < $1.key }.map { "- \($0.key)（\($0.value.count) 個）" }
+        let places = Dictionary(grouping: skipped) { $0 }.sorted { $0.key < $1.key }
+        result += ReportList.lines(places.map { "\(ReportList.oneLine($0.key))（\($0.value.count) 個）" }, unit: "個位置")
     }
     return result.joined(separator: "\n")
 }

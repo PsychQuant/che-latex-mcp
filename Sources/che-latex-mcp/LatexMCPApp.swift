@@ -685,7 +685,7 @@ struct LatexMCP {
     static func makeServer() async -> Server {
         let server = Server(
             name: "che-latex-mcp",
-            version: "0.6.0",
+            version: "0.7.0",
             capabilities: .init(tools: .init(listChanged: false))
         )
 

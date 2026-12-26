@@ -36,7 +36,7 @@ A source path that is itself a symbolic link SHALL be followed; the report on a 
 
 #### Scenario: A directory
 - **WHEN** the source path is a directory
-- **THEN** the report covers the `.tex` files below it, names those it could not read, and lists those it skipped
+- **THEN** the report covers the `.tex` files below it, and lists those it could not read and those it skipped, up to the limit of the lists
 
 ##### Example: one unreadable file
 - **GIVEN** `good.tex` without findings and `sub/bad.tex` that is not UTF-8

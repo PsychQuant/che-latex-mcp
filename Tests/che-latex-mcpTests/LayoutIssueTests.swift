@@ -412,9 +412,9 @@ struct LayoutIssueTests {
     }
 
     // spectra-scenario: layout-issues / The data does not settle it / a page larger than the format allows
-    @Test("A page larger than the PDF format allows is not drawn", arguments: [200_000.0, 1e20])
-    func aPageLargerThanThePDFFormatAllowsIsNotDrawn(side: Double) throws {
-        let page = TestPDF.Page(items: TestPDF.body(20) + [.text("2 Made up heading", y: 300, size: 14, font: .bold)], side: side)
+    @Test("A page larger than the PDF format allows is not drawn")
+    func aPageLargerThanThePDFFormatAllowsIsNotDrawn() throws {
+        let page = TestPDF.Page(items: TestPDF.body(20) + [.text("2 Made up heading", y: 300, size: 14, font: .bold)], side: 200_000)
         #expect(try pages(undecided, in: report([page])) == [1])
     }
 

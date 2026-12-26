@@ -163,6 +163,8 @@ let punctCheckTool = Tool(
 
 // MARK: - compare_pdfs
 
+private let comparisonScale: CGFloat = 1.5
+
 func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, outputDir: String, saveDiffImages: Bool) -> String {
     guard let beforeDoc = PDFDocument(url: URL(fileURLWithPath: beforePdf)) else {
         return "❌ 無法開啟 PDF：\(beforePdf)"
@@ -186,24 +188,40 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
     }
     result.append("")
 
-    let selection = PageSelection(pageRange, pageCount: commonMax, owner: "兩個 PDF 都有的頁")
-    result += selection.notes("比較")
-    guard !selection.pages.isEmpty else { return result.joined(separator: "\n") }
+    let selection = PageSelection(pageRange, pageCount: commonMax, owner: "兩個 PDF 都有的頁").excluding { page in
+        let problems = [("before", beforeDoc), ("after", afterDoc)].compactMap { name, document in
+            document.page(at: page - 1)?.drawingProblem(scale: comparisonScale).map { "\(name) 裡，\($0)" }
+        }
+        return problems.isEmpty ? nil : problems.joined(separator: "；")
+    }
+    guard !selection.pages.isEmpty else { return (result + selection.notes("比較")).joined(separator: "\n") }
 
     // Prepare output dir
     if saveDiffImages {
         try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
     }
 
-    var changedPages: [(page: Int, percent: Double, diffPath: String?)] = []
+    var changedPages: [String] = []
+    var failedPages: Set<Int> = []
     for p in selection.pages {
         guard let pBefore = beforeDoc.page(at: p - 1),
               let pAfter  = afterDoc.page(at: p - 1),
-              let imgBefore = PDFHelper.renderPage(pBefore, scale: 1.5),
-              let imgAfter  = PDFHelper.renderPage(pAfter, scale: 1.5)
-        else { continue }
+              let imgBefore = PDFHelper.renderPage(pBefore, scale: comparisonScale),
+              let imgAfter  = PDFHelper.renderPage(pAfter, scale: comparisonScale)
+        else {
+            failedPages.insert(p)
+            continue
+        }
+        guard imgBefore.width == imgAfter.width, imgBefore.height == imgAfter.height else {
+            changedPages.append("- p.\(p): 頁面尺寸不同（\(pBefore.sizeText) → \(pAfter.sizeText) pt），沒有逐像素比較")
+            continue
+        }
 
         let (changed, total, diffImg) = ImageDiff.diff(imgBefore, imgAfter, highlight: saveDiffImages)
+        guard changed >= 0 else {
+            failedPages.insert(p)
+            continue
+        }
         guard changed > 0 else { continue }
         let pct = total > 0 ? Double(changed) / Double(total) * 100.0 : 0
         var diffPath: String? = nil
@@ -213,18 +231,18 @@ func comparePdfs(beforePdf: String, afterPdf: String, pageRange: String?, output
                 diffPath = path
             }
         }
-        changedPages.append((p, pct, diffPath))
+        let line = "- p.\(p): \(String(format: "%.2f", pct))% 像素改變"
+        changedPages.append(line + (diffPath.map { " → `\($0)`" } ?? ""))
     }
 
+    let compared = selection.excluding { failedPages.contains($0) ? "圖畫不出來" : nil }
+    result += compared.notes("比較")
+    guard !compared.pages.isEmpty else { return result.joined(separator: "\n") }
     if changedPages.isEmpty {
-        result.append("✅ \(selection.scope.isEmpty ? "比較範圍內" : selection.scope)無視覺差異")
+        result.append("✅ \(compared.scope.isEmpty ? "比較範圍內" : compared.scope)無視覺差異")
     } else {
         result.append("## 有差異頁面（\(changedPages.count) 頁）\n")
-        for (page, pct, path) in changedPages {
-            var line = "- p.\(page): \(String(format: "%.2f", pct))% 像素改變"
-            if let p = path { line += " → `\(p)`" }
-            result.append(line)
-        }
+        result += changedPages
     }
     return result.joined(separator: "\n")
 }
@@ -277,8 +295,13 @@ func compileChunk(texFragment: String, preamblePath: String?, outputDir: String,
 
     let pdfPath = "\(outputDir)/chunk.pdf"
     guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)),
-          let page = doc.page(at: 0),
-          let img = PDFHelper.renderPage(page, scale: 3.0) else {
+          let page = doc.page(at: 0) else {
+        return "✅ 編譯成功但無法 render：\(pdfPath)"
+    }
+    if let problem = page.drawingProblem(scale: 3) {
+        return "✅ 編譯成功，但沒有輸出 PNG：\(problem)\n- PDF: \(pdfPath)"
+    }
+    guard let img = PDFHelper.renderPage(page, scale: 3) else {
         return "✅ 編譯成功但無法 render：\(pdfPath)"
     }
     let pngPath = "\(outputDir)/chunk.png"
@@ -298,6 +321,7 @@ func previewRange(pdfPath: String, pageRange: String, outputDir: String, scale: 
     }
     if let reason = doc.unreadableReason { return "❌ 沒有輸出 \(pdfPath)：\(reason)" }
     let selection = PageSelection(pageRange, pageCount: doc.pageCount)
+        .excluding { doc.page(at: $0 - 1)?.drawingProblem(scale: scale) }
     let pages = selection.pages
     var result = ["# 批次截圖（\(pages.count) 頁）"] + selection.notes("輸出")
     guard !pages.isEmpty else { return result.joined(separator: "\n") }
@@ -331,6 +355,7 @@ func getPageMetrics(pdfPath: String, pageNumber: Int) -> String {
           let page = doc.page(at: pageNumber - 1) else {
         return "❌ 頁碼超出範圍（共 \(doc.pageCount) 頁）"
     }
+    if let problem = page.sizeProblem { return "❌ 沒有分析第 \(pageNumber) 頁：\(problem)" }
     let bounds = page.bounds(for: .mediaBox)
     let blocks = PDFAnalyzer.extractBlocks(from: page)
     let whitespace = PDFAnalyzer.whitespaceRatio(of: page)
@@ -366,6 +391,7 @@ func extractBlocks(pdfPath: String, pageNumber: Int) -> String {
           let page = doc.page(at: pageNumber - 1) else {
         return "❌ 頁碼超出範圍（共 \(doc.pageCount) 頁）"
     }
+    if let problem = page.sizeProblem { return "❌ 沒有分析第 \(pageNumber) 頁：\(problem)" }
     let blocks = PDFAnalyzer.extractBlocks(from: page)
     var result = ["# 第 \(pageNumber) 頁 blocks（\(blocks.count) 個）\n"]
     result.append("| # | x | y | w | h | chars | text |")
@@ -373,7 +399,7 @@ func extractBlocks(pdfPath: String, pageNumber: Int) -> String {
     for (i, b) in blocks.enumerated() {
         let excerpt = b.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)
             .replacingOccurrences(of: "|", with: "│")
-        result.append("| \(i+1) | \(Int(b.bounds.minX)) | \(Int(b.bounds.minY)) | \(Int(b.bounds.width)) | \(Int(b.bounds.height)) | \(b.charCount) | \(excerpt) |")
+        result.append("| \(i+1) | \(b.bounds.minX.wholeText) | \(b.bounds.minY.wholeText) | \(b.bounds.width.wholeText) | \(b.bounds.height.wholeText) | \(b.charCount) | \(excerpt) |")
     }
     return result.joined(separator: "\n")
 }
@@ -386,6 +412,7 @@ func findOverlaps(pdfPath: String, pageRange: String?, threshold: CGFloat) -> St
     }
     if let reason = doc.unreadableReason { return "❌ 沒有檢查 \(pdfPath)：\(reason)" }
     let selection = PageSelection(pageRange, pageCount: doc.pageCount)
+        .excluding { doc.page(at: $0 - 1)?.sizeProblem }
     var result = ["# block 重疊偵測\n"]
     result.append("threshold = \(threshold) pt²\n")
     result += selection.notes("檢查")
@@ -419,6 +446,7 @@ func detectLayoutIssues(pdfPath: String, pageRange: String?) -> String {
     }
     if let reason = doc.unreadableReason { return "❌ 沒有檢查 \(pdfPath)：\(reason)" }
     let selection = PageSelection(pageRange, pageCount: doc.pageCount)
+        .excluding { doc.page(at: $0 - 1)?.sizeProblem }
     var result = ["# 排版 issue 報告\n"] + selection.notes("檢查")
     guard !selection.pages.isEmpty else { return result.joined(separator: "\n") }
     let layout = PageLayout(document: doc)
@@ -570,10 +598,10 @@ func punctCheck(sourcePath: String) -> String {
     let url = URL(fileURLWithPath: sourcePath)
     var isDir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: sourcePath, isDirectory: &isDir) else {
-        return "❌ 找不到 \(sourcePath)"
+        return "❌ 找不到 \(ReportList.oneLine(sourcePath))"
     }
     guard isDir.boolValue || isTexFile(url) else {
-        return "❌ 沒有檢查 \(sourcePath)：punct_check 只讀 .tex 檔"
+        return "❌ 沒有檢查 \(ReportList.oneLine(sourcePath))：punct_check 只讀 .tex 檔"
     }
 
     var files = [url]
@@ -598,7 +626,7 @@ func punctCheck(sourcePath: String) -> String {
         checked += 1
         let issues = SourceCheck.halfwidthPunctuation(in: content)
         if issues.isEmpty { continue }
-        result.append("## \(file.lastPathComponent) （\(issues.count) 處）")
+        result.append("## \(ReportList.oneLine(file.lastPathComponent)) （\(issues.count) 處）")
         for issue in issues.prefix(15) {
             result.append("- L\(issue.line):C\(issue.col)  '\(issue.found)' → '\(issue.suggested)'  「\(issue.excerpt)」")
         }
@@ -609,7 +637,7 @@ func punctCheck(sourcePath: String) -> String {
     }
 
     if !isDir.boolValue && checked == 0 {
-        return "❌ 無法讀取 \(sourcePath)，沒有檢查（不是 UTF-8 文字檔，或沒有讀取權限）"
+        return "❌ 無法讀取 \(ReportList.oneLine(sourcePath))，沒有檢查（不是 UTF-8 文字檔，或沒有讀取權限）"
     }
     if totalIssues > 0 {
         result.append("\n總計 \(totalIssues) 處（\(checked) 個檔案掃過）")
@@ -622,11 +650,12 @@ func punctCheck(sourcePath: String) -> String {
     }
     if !unchecked.isEmpty {
         result.append("\n## ⚠️ 沒有檢查（\(unchecked.count) 個）")
-        result += unchecked.map { "- \($0)" }
+        result += ReportList.lines(unchecked.map(ReportList.oneLine), unit: "個")
     }
     if !skipped.isEmpty {
         result.append("\n## ℹ️ 略過路徑含 _archive 的 .tex 檔（\(skipped.count) 個）")
-        result += Dictionary(grouping: skipped) { $0 }.sorted { $0.key < $1.key }.map { "- \($0.key)（\($0.value.count) 個）" }
+        let places = Dictionary(grouping: skipped) { $0 }.sorted { $0.key < $1.key }
+        result += ReportList.lines(places.map { "\(ReportList.oneLine($0.key))（\($0.value.count) 個）" }, unit: "個位置")
     }
     return result.joined(separator: "\n")
 }

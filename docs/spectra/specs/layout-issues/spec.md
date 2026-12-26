@@ -56,7 +56,7 @@
 
 A short line that may be a heading fills less than nine tenths of a full line, is not in small type, and neither ends a sentence nor is a caption. Conditions 4 and 5 do not hold for a line that starts with a mark LaTeX or beamer itself puts before list items: `•`, `·`, `∗` or `▶`, or `*`, `-`, `–`, `—`, `－` or `−` and a space. So, in a document whose body text is not bold, a short last line in the size of the body text passes without mention only when it ends a sentence, is a caption or starts with such a mark, or when nothing in it is bold and the weight of every letter is known.
 
-A page larger than 14,400 points on a side, which the PDF format does not allow, SHALL be taken to have graphics everywhere. The tool SHALL NOT report an undecided page as a widow heading, and SHALL NOT say that nothing was found. A page that has nothing but running lines SHALL NOT be listed as undecided.
+A checked page larger than 14,400 points on a side, which the PDF format does not allow, SHALL be taken to have graphics everywhere. The tool SHALL NOT report an undecided page as a widow heading, and SHALL NOT say that nothing was found. A page that has nothing but running lines SHALL NOT be listed as undecided.
 
 #### Scenario: The data does not settle it
 - **WHEN** one of these conditions holds for a checked page

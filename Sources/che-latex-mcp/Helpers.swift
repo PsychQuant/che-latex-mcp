@@ -7,8 +7,9 @@ import CoreGraphics
 
 enum PDFHelper {
     /// Render PDF page to CGImage at given scale (default 2x).
-    /// White background, sRGB color space.
+    /// White background, sRGB color space. Nil when the page has a `drawingProblem`.
     static func renderPage(_ page: PDFPage, scale: CGFloat = 2.0) -> CGImage? {
+        guard page.drawingProblem(scale: scale) == nil else { return nil }
         let bounds = page.bounds(for: .mediaBox)
         let width = Int(bounds.width * scale)
         let height = Int(bounds.height * scale)

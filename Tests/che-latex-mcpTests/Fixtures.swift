@@ -47,6 +47,8 @@ struct TestPDF {
     enum Item {
         case text(String, y: Double, size: Double = 11, font: Font = .regular, x: Double = 72)
         case box(x: Double, y: Double, width: Double, height: Double)
+        /// Operators as they are written in the file. `/F0` is the regular font.
+        case raw(String)
     }
 
     struct Page {
@@ -54,6 +56,9 @@ struct TestPDF {
         var rotation = 0
         /// The width and the height, when they are not those of A4 paper.
         var side: Double?
+        /// The `MediaBox` as it is written in the file, in the place of `side`.
+        var mediaBox: String?
+        var cropBox: String?
     }
 
     /// A full line of body text. Its first word is replaced by another one on each page, because a line that is the
@@ -90,8 +95,9 @@ struct TestPDF {
             let used = fonts.enumerated().filter { content.contains("/F\($0.offset) ") }
                 .map { "/F\($0.offset) \(3 + $0.offset) 0 R" }.joined(separator: " ")
             let size = page.side.map { String(format: "%.0f %.0f", $0, $0) } ?? "595 842"
+            let boxes = "/MediaBox [\(page.mediaBox ?? "0 0 \(size)")]" + (page.cropBox.map { " /CropBox [\($0)]" } ?? "")
             objects.append("""
-                << /Type /Page /Parent 2 0 R /MediaBox [0 0 \(size)] /Rotate \(page.rotation) \
+                << /Type /Page /Parent 2 0 R \(boxes) /Rotate \(page.rotation) \
                 /Resources << /Font << \(used) >> >> /Contents \(firstPage + index * 2 + 1) 0 R >>
                 """)
             objects.append("<< /Length \(content.utf8.count) >>\nstream\n\(content)\nendstream")
@@ -157,6 +163,8 @@ struct TestPDF {
             return "BT /F\(index) \(size) Tf \(x) \(y) Td (\(text.replacing("•", with: "\\225"))) Tj ET"
         case let .box(x, y, width, height):
             return "\(x) \(y) \(width) \(height) re f"
+        case let .raw(operators):
+            return operators
         }
     }
 }

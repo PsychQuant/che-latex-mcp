@@ -429,11 +429,15 @@ enum PageInk {
         }
         guard drawn else { return true }
 
-        let top = max(0, Int((bounds.maxY - high).rounded(.up)))
-        let bottom = min(height, Int((bounds.maxY - low).rounded(.down)))
+        // What is drawn outside the crop box is not seen, and the text there is not read either.
+        let crop = page.bounds(for: .cropBox).intersection(bounds), visible = crop.isEmpty ? bounds : crop
+        // Cut to the page before the conversion: a place far outside it does not fit in an `Int`.
+        let top = Int(min(max(bounds.maxY - min(high, visible.maxY), 0), CGFloat(height)).rounded(.up))
+        let bottom = Int(min(max(bounds.maxY - max(low, visible.minY), 0), CGFloat(height)).rounded(.down))
+        let columns = Int((visible.minX - bounds.minX).rounded(.down))..<min(width, Int((visible.maxX - bounds.minX).rounded(.up)))
         var thickness = 0
         for line in top..<max(top, bottom) {
-            let hasInk = pixels[(line * width)..<((line + 1) * width)].contains { $0 < 250 }
+            let hasInk = pixels[(line * width + columns.lowerBound)..<(line * width + columns.upperBound)].contains { $0 < 250 }
             thickness = hasInk ? thickness + 1 : 0
             if thickness > 2 { return true }
         }

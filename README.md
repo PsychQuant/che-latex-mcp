@@ -84,8 +84,8 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 
 ## 系統需求
 
-- macOS 14+
-- Swift 6.0+（Xcode 16+）
+- macOS 15+（macOS 14 請用 0.6.0）
+- 從原始碼建置需要 Swift 6.2.3+（Xcode 26+）
 - TeX Live 或 MacTeX（編譯功能需要）
 
 ## 編譯

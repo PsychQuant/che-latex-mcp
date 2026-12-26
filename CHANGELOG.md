@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- 支援 MCP 2026-07-28，舊版本照常可用。
+
+### Changed
+
+- **需要 macOS 15 以上**，因為 swift-sdk 1.0 要求它。macOS 14 請留在 0.6.0。
+- 閒置時不再每 10 毫秒醒來一次。以前每個開著的 session 都有一個在醒。
+- 以 `data:` 開頭並含逗號的文字會照原樣收到。以前 MCP 函式庫會把它當成二進位資料。
+- 改用 swift-sdk 1.x（經由 [che-mcp-kit-swift](https://github.com/PsychQuant/che-mcp-kit-swift)）。從原始碼建置需要 Swift 6.2.3。
+
 ## [0.6.0] - 2026-12-26
 
 這一版修正檢查工具的報告：寫錯的頁碼範圍、讀不到的檔案、要密碼的 PDF，都會寫明沒有檢查與原因，不再回報成沒有問題，也不再讓 server 結束。報告的文字、會檢查哪些檔案、會列出哪些頁都有改變。

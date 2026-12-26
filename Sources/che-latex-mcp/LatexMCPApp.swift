@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import PDFKit
 import UniformTypeIdentifiers
 
@@ -654,14 +654,31 @@ func previewPage(pdfPath: String, pageNumber: Int, outputPath: String?) -> Strin
     return "已儲存頁面截圖：\(finalPath)"
 }
 
+// MARK: - Arguments
+
+/// Numbers and switches that a client may also send as text.
+extension Value {
+    var looseInt: Int? { intValue ?? doubleValue.flatMap(Int.init(exactly:)) ?? stringValue.flatMap { Int($0) } }
+
+    var looseDouble: Double? { numberValue ?? stringValue.flatMap { Double($0) } }
+
+    var looseBool: Bool? {
+        if let boolValue { return boolValue }
+        switch stringValue?.lowercased() ?? looseInt.map(String.init) {
+        case "true", "t", "yes", "y", "on", "1": return true
+        case "false", "f", "no", "n", "off", "0": return false
+        default: return nil
+        }
+    }
+}
+
 // MARK: - Main
 
 @main
 struct LatexMCP {
-    static func main() async throws {
-        let server = await makeServer()
-        try await server.start(transport: StdioTransport())
-        await server.waitUntilCompleted()
+    static func main() async {
+        // Serves standard input and output until the input ends, and then ends the process.
+        await StdioServer.run(makeServer())
     }
 
     /// The server with its tools, before it is connected.
@@ -673,7 +690,7 @@ struct LatexMCP {
         )
 
         // 列出所有 tools
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             return .init(tools: [
                 // 既有：基本編譯與分析
                 compileLatexTool,
@@ -702,7 +719,7 @@ struct LatexMCP {
         }
 
         // 處理 tool 呼叫
-        await server.withMethodHandler(CallTool.self) { params in
+        await server.setHandler(for: CallTool.self) { params, _ in
             // Read in one place, so that no tool can pass over a range that is not text.
             let range = params.arguments?["page_range"]?.pageRange
             switch params.name {
@@ -710,14 +727,14 @@ struct LatexMCP {
                 let projectPath = params.arguments?["project_path"]?.stringValue ?? ""
                 let mainFile = params.arguments?["main_file"]?.stringValue ?? "main"
                 let engine = params.arguments?["engine"]?.stringValue ?? "xelatex"
-                let fullCompile = Bool(params.arguments?["full_compile"] ?? .bool(true), strict: false) ?? true
+                let fullCompile = params.arguments?["full_compile"]?.looseBool ?? true
                 let result = compileLatex(projectPath: projectPath, mainFile: mainFile, engine: engine, fullCompile: fullCompile)
                 return .init(content: [.text(result)], isError: false)
 
             case "check_errors":
                 let projectPath = params.arguments?["project_path"]?.stringValue ?? ""
                 let mainFile = params.arguments?["main_file"]?.stringValue ?? "main"
-                let includeWarnings = Bool(params.arguments?["include_warnings"] ?? .bool(false), strict: false) ?? false
+                let includeWarnings = params.arguments?["include_warnings"]?.looseBool ?? false
                 let result = checkErrors(projectPath: projectPath, mainFile: mainFile, includeWarnings: includeWarnings)
                 return .init(content: [.text(result)], isError: false)
 
@@ -735,7 +752,7 @@ struct LatexMCP {
 
             case "get_page_content":
                 let pdfPath = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let pageNumber = Int(params.arguments?["page_number"] ?? .int(1), strict: false) ?? 1
+                let pageNumber = params.arguments?["page_number"]?.looseInt ?? 1
                 let result = getPageContent(pdfPath: pdfPath, pageNumber: pageNumber)
                 return .init(content: [.text(result)], isError: false)
 
@@ -747,7 +764,7 @@ struct LatexMCP {
 
             case "preview_page":
                 let pdfPath = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let pageNumber = Int(params.arguments?["page_number"] ?? .int(1), strict: false) ?? 1
+                let pageNumber = params.arguments?["page_number"]?.looseInt ?? 1
                 let outputPath = params.arguments?["output_path"]?.stringValue
                 let result = previewPage(pdfPath: pdfPath, pageNumber: pageNumber, outputPath: outputPath)
                 return .init(content: [.text(result)], isError: false)
@@ -765,7 +782,7 @@ struct LatexMCP {
                 let before = params.arguments?["before_pdf"]?.stringValue ?? ""
                 let after  = params.arguments?["after_pdf"]?.stringValue ?? ""
                 let out    = params.arguments?["output_dir"]?.stringValue ?? "/tmp/latex_diff"
-                let save   = Bool(params.arguments?["save_diff_images"] ?? .bool(true), strict: false) ?? true
+                let save   = params.arguments?["save_diff_images"]?.looseBool ?? true
                 let result = comparePdfs(beforePdf: before, afterPdf: after, pageRange: range, outputDir: out, saveDiffImages: save)
                 return .init(content: [.text(result)], isError: false)
 
@@ -780,25 +797,25 @@ struct LatexMCP {
             case "preview_range":
                 let pdfPath = params.arguments?["pdf_path"]?.stringValue ?? ""
                 let out     = params.arguments?["output_dir"]?.stringValue ?? "/tmp/latex_pages"
-                let scale   = Double(params.arguments?["scale"] ?? .double(2.0), strict: false) ?? 2.0
+                let scale   = params.arguments?["scale"]?.looseDouble ?? 2.0
                 let result = previewRange(pdfPath: pdfPath, pageRange: range ?? "", outputDir: out, scale: CGFloat(scale))
                 return .init(content: [.text(result)], isError: false)
 
             case "get_page_metrics":
                 let pdfPath = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let page    = Int(params.arguments?["page_number"] ?? .int(1), strict: false) ?? 1
+                let page    = params.arguments?["page_number"]?.looseInt ?? 1
                 let result = getPageMetrics(pdfPath: pdfPath, pageNumber: page)
                 return .init(content: [.text(result)], isError: false)
 
             case "extract_blocks":
                 let pdfPath = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let page    = Int(params.arguments?["page_number"] ?? .int(1), strict: false) ?? 1
+                let page    = params.arguments?["page_number"]?.looseInt ?? 1
                 let result = extractBlocks(pdfPath: pdfPath, pageNumber: page)
                 return .init(content: [.text(result)], isError: false)
 
             case "find_overlaps":
                 let pdfPath  = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let threshold = Double(params.arguments?["threshold"] ?? .double(4.0), strict: false) ?? 4.0
+                let threshold = params.arguments?["threshold"]?.looseDouble ?? 4.0
                 let result = findOverlaps(pdfPath: pdfPath, pageRange: range, threshold: CGFloat(threshold))
                 return .init(content: [.text(result)], isError: false)
 
@@ -827,15 +844,15 @@ struct LatexMCP {
 
             case "extract_annotations":
                 let pdf = params.arguments?["pdf_path"]?.stringValue ?? ""
-                let minLen = Int(params.arguments?["min_comment_length"] ?? .int(1), strict: false) ?? 1
-                let maxChars = Int(params.arguments?["surrounding_max_chars"] ?? .int(80), strict: false) ?? 80
+                let minLen = params.arguments?["min_comment_length"]?.looseInt ?? 1
+                let maxChars = params.arguments?["surrounding_max_chars"]?.looseInt ?? 80
                 let result = extractAnnotations(pdfPath: pdf, minCommentLength: minLen, surroundingMaxChars: maxChars)
                 return .init(content: [.text(result)], isError: false)
 
             case "annotation_to_source":
                 let surrounding = params.arguments?["surrounding_text"]?.stringValue ?? ""
                 let src = params.arguments?["source_dir"]?.stringValue ?? ""
-                let maxC = Int(params.arguments?["max_candidates"] ?? .int(5), strict: false) ?? 5
+                let maxC = params.arguments?["max_candidates"]?.looseInt ?? 5
                 let excludes: Set<String> = {
                     guard let arr = params.arguments?["exclude_dirs"]?.arrayValue else { return [] }
                     return Set(arr.compactMap { $0.stringValue })

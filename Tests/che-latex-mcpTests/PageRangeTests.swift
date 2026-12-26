@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import PDFKit
 import Testing
 @testable import che_latex_mcp
@@ -173,7 +173,7 @@ struct PageRangeTests {
     @Test("A range that is not text is read as numbers or listed, not passed over", arguments: [
         (.int(2), [2], []), (.double(2), [2], []), (.array([1, 4]), [1, 4], []), (.array(["1-2", 5]), [1, 2, 5], []),
         (.int(-1), [], ["-1"]), (.double(1.5), [], ["1.5"]), (.double(1e20), [], ["100000000000000000000"]), (.bool(true), [], ["true"]), (.array([1, nil]), [1], ["null"]),
-        (.object(["from": 1]), [], ["不是文字的值"]), (.data(Data("5".utf8)), [], ["data:"]), (.array([]), [], []), (.string("3"), [3], []),
+        (.object(["from": 1]), [], ["不是文字的值"]), (.array([]), [], []), (.string("3"), [3], []),
     ] as [(Value, [Int], [String])])
     func aRangeThatIsNotTextIsReadAsNumbersOrListed(value: Value, pages: [Int], listed: [String]) throws {
         let selection = PageSelection(try #require(value.pageRange), pageCount: 5)
@@ -187,13 +187,13 @@ struct PageRangeTests {
     /// Values as a client sends them: `text` is what the report lists, or nil when page 2 of five is all that is processed.
     @Test("Every tool reads the value a client sends", arguments: [
         (2, nil), ([2], nil), (1e20, "「100000000000000000000」：超出範圍"), (true, "「true」"), (["from": 1], "「不是文字的值」"),
-        ("data:,5", "「data:」"), ([], "page_range 是空的"),
+        ("data:,x", "「x」"), ([], "page_range 是空的"),
     ] as [(Value, String?)])
     func everyToolReadsTheValueAClientSends(value: Value, text: String?) async throws {
         let files = try pdfs(5)
         let server = await LatexMCP.makeServer()
         let client = Client(name: "test", version: "1")
-        let (clientSide, serverSide) = await InMemoryTransport.createConnectedPair()
+        let (clientSide, serverSide) = await InMemoryTransport.makePair()
         try await server.start(transport: serverSide)
         _ = try await client.connect(transport: clientSide)
         // `compile_diff` is not here, because it needs an installed LaTeX. The range is read once for all tools.

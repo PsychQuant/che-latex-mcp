@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import PDFKit
 
 /// The pages of a document that a `page_range` names, and the parts of it that were not used as they are written.
@@ -83,8 +83,6 @@ extension Value {
         case let .array(parts): parts.map { $0.pageRange ?? "null" }.joined(separator: ",")
         case let .bool(isTrue): String(isTrue)
         case .object: "不是文字的值"
-        // The library reads a text such as "data:,5" as data, and the text itself is gone.
-        case .data: "data:"
         }
     }
 }

@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 輸出的圖不到 1 像素、像素比 28,800 × 28,800 還多，或有一邊超過 200,000 像素時不輸出，並寫出原因；`preview_range` 的 `scale` 極大時也是。`compile_chunk` 這時只留下 PDF。
   - `compare_pdfs` 列出沒有比較的頁面，不再把它們算進「無視覺差異」；兩邊尺寸不同的頁面列為有差異，以前會跳過。
   - 一般大小的頁面上有極大的字時，`extract_blocks` 不再讓 server 結束。
+  - `detect_layout_issues` 看最後一行下面有沒有圖形時，不看裁切框外的部分。
 
 ### Internal
 

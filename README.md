@@ -78,7 +78,7 @@ AI 改 LaTeX 的 painful loop 是：改 source → bash compile → python rende
 
 `page_range` 寫頁碼或「起頁-終頁」，用逗號分開，例如 `1-10` 或 `5,7,9-12`。`detect_layout_issues`、`find_overlaps`、`preview_range`、`compare_pdfs`、`compile_diff` 的讀法相同：寫錯的、起頁比終頁大的、超出頁數的那幾段，報告會列出來並寫原因（最多列 20 段，並寫出總數），其他段照常處理。超出頁數的範圍仍會處理 PDF 裡有的頁：5 頁的 PDF 寫 `4-90`，會處理第 4、5 頁。寫成數字或陣列也可以，例如 `3` 或 `[1, "5-7"]`；其他不是文字的值會回報寫錯。一頁都沒有對到，或 PDF 要密碼才能開啟時，回報 ❌ 與原因。
 
-頁面的尺寸、座標與比例都照整張紙（`MediaBox`）算，不照裁切框（`CropBox`）。裁切框外的文字讀不到，不算在內。所以有裁切框的頁面，留白比例與「距離頁底」會和看到的不同。
+頁面的尺寸、座標與比例都照整張紙（`MediaBox`）算，不照裁切框（`CropBox`）。裁切框外的文字讀不到，那裡的文字與圖形都不算在內。所以有裁切框的頁面，留白比例與「距離頁底」會和看到的不同。
 
 頁面的寬或高是 0，或頁面的邊離原點超過 10,000,000 pt（約 3.5 公里）時，`get_page_metrics`、`extract_blocks`、`find_overlaps`、`detect_layout_issues` 不檢查那一頁，`preview_page`、`preview_range`、`compare_pdfs`、`compile_diff` 不輸出、不比較那一頁；報告寫出原因，其他頁照常處理。要輸出的圖不到 1 像素、像素比 28,800 × 28,800（PDF 最大的頁面放大 2 倍）還多，或有一邊超過 200,000 像素時也一樣，`compile_chunk` 則只留下 PDF。`preview_range` 可以把 `scale` 調小。
 

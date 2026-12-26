@@ -41,7 +41,7 @@ struct PageSizeTests {
         ("0 0 \(nines) 842", "頁面尺寸不合理（1e+40 × 842 pt）"),
         ("0 0 595 \(nines)", "頁面尺寸不合理（595 × 1e+40 pt）"),
         ("-\(nines) -\(nines) 595 842", "頁面尺寸不合理"),
-        ("0 0 595 10000001", "頁面尺寸不合理（595 × 1e+07 pt）"),
+        ("0 0 595 10000001", "頁面尺寸不合理（595 × 10000001 pt）"),
         ("20000000 0 20000595 842", "頁面尺寸不合理"),
         ("0 0 595 0", "頁面的寬或高是 0"),
     ])
@@ -185,5 +185,35 @@ struct PageSizeTests {
         cropped.cropBox = nil
         let whole = try directory.write(TestPDF.data([visible, cropped]), to: "uncropped.pdf")
         #expect(call(.blocks, whole).contains("Below the crop box"))
+    }
+
+    // spectra-scenario: page-size / A page has a crop box / a heading above a line outside the crop box
+    @Test("What is drawn outside the crop box does not stand below a heading", arguments: [
+        TestPDF.Item.text("Below the crop box", y: 150), .box(x: 72, y: 100, width: 300, height: 150),
+    ])
+    func whatIsDrawnOutsideTheCropBoxDoesNotStandBelowAHeading(hidden: TestPDF.Item) throws {
+        let heading = TestPDF.body(10) + [.text("Made up heading", y: 400, size: 16, font: .bold)]
+        let plain = TestPDF.Page(items: heading)
+        var cropped = TestPDF.Page(items: heading + [hidden])
+        cropped.cropBox = "0 300 595 842"
+        let next = TestPDF.Page(items: TestPDF.body(10))
+        let expected = call(.detect, try directory.write(TestPDF.data([plain, next]), to: "plain.pdf"))
+        #expect(expected.contains("「Made up heading」") && expected.contains("widow heading（"))
+        #expect(call(.detect, try directory.write(TestPDF.data([cropped, next]), to: "cropped.pdf")) == expected)
+    }
+
+    // spectra-scenario: page-size / A page has a crop box / a crop box that shows nothing of the page
+    @Test("A crop box larger than the page changes nothing, and one that shows nothing leaves no text", arguments: [
+        ("-50 -50 700 900", "- p.1: 「Made up heading」"), ("0.4 0.4 594.6 841.6", "- p.1: 「Made up heading」"),
+        ("1000 1000 1200 1200", "- p.1: 這一頁沒有可讀的文字"), ("100 100 100 100", "- p.1: 這一頁沒有可讀的文字"),
+        ("595 0 1000 842", "- p.1: 這一頁沒有可讀的文字"),
+    ])
+    func anOddCropBoxDoesNotEndTheServer(cropBox: String, line: String) throws {
+        var page = TestPDF.Page(items: TestPDF.body(10) + [.text("Made up heading", y: 400, size: 16, font: .bold)])
+        page.cropBox = cropBox
+        let path = try directory.write(TestPDF.data([page, .init(items: TestPDF.body(10))]), to: "odd.pdf")
+        let report = call(.detect, path)
+        #expect(report.contains(line), "\(report)")
+        #expect(call(.metrics, path).contains("- 頁面尺寸：595 × 842 pt"))
     }
 }

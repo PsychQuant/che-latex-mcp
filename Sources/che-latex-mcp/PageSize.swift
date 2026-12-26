@@ -19,7 +19,7 @@ extension PDFPage {
     /// The width and the height as a report writes them.
     var sizeText: String {
         let box = bounds(for: .mediaBox)
-        return String(format: "%g × %g", box.width, box.height)
+        return String(format: "%.8g × %.8g", box.width, box.height)
     }
 
     /// Why no image of this page can be made at `scale`, or nil when one can.

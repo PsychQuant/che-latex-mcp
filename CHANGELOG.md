@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+這一版修正檢查工具的報告：寫錯的頁碼範圍、讀不到的檔案、異常的頁面尺寸，都會寫明沒有檢查與原因，不再回報成沒有問題，也不再讓 server 結束。報告的文字、會檢查哪些檔案、會列出哪些頁都有改變。
+
 ### Fixed
 
 - `punct_check` 不再把沒有檢查的內容回報成「沒有發現」（#1）：
@@ -44,9 +48,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 一般大小的頁面上有極大的字時，`extract_blocks` 不再讓 server 結束。
   - `detect_layout_issues` 看最後一行下面有沒有圖形時，不看裁切框外的部分。
 
+### 已知問題
+
+- 頁尾留白從頁面最下面的一行量起，有頁碼的頁面會量到頁碼，所以正文很短的那一頁不會列在「頁尾大量留白」。`get_page_metrics` 的「末 block 距離頁底」也是（#4）。
+- 旋轉的頁面（例如 `pdflscape` 的橫頁）畫出來少一部分，`compare_pdfs` 看不到那裡的改動（#18）。
+- 頁面下緣的座標不是 0 時，「距離頁底」不正確；其他讀 PDF 的小問題也記在 #19。
+- `punct_check` 不檢查假名旁邊的標點（#6）；寫滿的一頁也會報成整頁留白（#7）；`find_overlaps` 會把一些正常的數學式報成字疊（#8）。
+- 傳給工具的 JSON 參數過深時 server 會結束，數字大到讀不出來時沒有回應（#21）。
+
 ### Internal
 
 - 新增 test target，用 `swift test` 執行；測試用的 .tex 與 PDF 都由測試自己產生。
+- 發布的執行檔不再含有建置電腦的路徑；`make release-signed` 在簽章前後各檢查一次，並確認同時有 arm64 與 x86_64、不需要舊版 macOS 沒有的函式庫。
 
 ## [0.5.0] - 2026-05-18
 

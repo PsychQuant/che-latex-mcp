@@ -200,6 +200,9 @@ final class PageLayout {
 
     private let document: PDFDocument
     private var rowsByPage: [Int: [PageRow]] = [:]
+    private typealias Steps = (gain: Bool, lose: Bool)
+    private var otherPagesByPage: [Int: [Int]] = [:]
+    private var stepsByPage: [Int: Steps] = [:]
     private lazy var body = BodyText(pages: samplePages.map(allRows(ofPage:)))
 
     init(document: PDFDocument) {
@@ -309,7 +312,7 @@ final class PageLayout {
 
     /// The top of the running footer, and the lower edge of the last line above it.
     /// Only the lowest fifth of the page can hold the footer: a line that stands higher is text, although nearby pages
-    /// have it. TeX puts page numbers up to 17 percent high.
+    /// have it. Page numbers of the usual classes and paper sizes stand in that part, but not on every page size.
     private func belowText(ofPage index: Int, bounds: CGRect) -> (low: CGFloat?, high: CGFloat?) {
         let rows = Array(allRows(ofPage: index).reversed())
         let lowest = rows.prefix { $0.bounds.midY < bounds.minY + bounds.height / 5 }
@@ -318,15 +321,37 @@ final class PageLayout {
                 rows.dropFirst(footer).map(\.bounds.minY).min())
     }
 
-    /// The neighbours of a page that do not show the same page. A page that has every line of this one and at most twice
-    /// as many shows it again, as slides do that show one more item at a time: what it repeats need not be a footer.
+    /// The two nearest pages on each side that show another page. Pages in a row that have more and more lines, or fewer
+    /// and fewer, show the same page, as slides do that show one more item at a time: what they repeat need not be a
+    /// footer.
     private func otherPages(near index: Int) -> [Int] {
-        let rows = allRows(ofPage: index)
-        return neighbours(of: index).filter { other in
-            let others = allRows(ofPage: other)
-            return others.count > 2 * rows.count || !rows.allSatisfy { row in
-                others.contains { Self.isSame(row, $0, pagesApart: other - index) }
+        if let pages = otherPagesByPage[index] { return pages }
+        let pages = [-1, 1].flatMap { direction -> [Int] in
+            var found: [Int] = [], steps: Steps = (gain: true, lose: true)
+            for other in stride(from: index + direction, through: index + 40 * direction, by: direction)
+            where (0..<document.pageCount).contains(other) && found.count < 2 {
+                let next = self.steps(after: min(other, other - direction))
+                steps = (gain: steps.gain && next.gain, lose: steps.lose && next.lose)
+                if !steps.gain && !steps.lose { found.append(other) }
             }
+            return found
+        }
+        otherPagesByPage[index] = pages
+        return pages
+    }
+
+    /// Whether the page after `index` has every line of it, or the other way round, and at most twice as many lines.
+    private func steps(after index: Int) -> Steps {
+        if let steps = stepsByPage[index] { return steps }
+        let (page, next) = (allRows(ofPage: index), allRows(ofPage: index + 1))
+        let steps: Steps = (gain: Self.isPart(page, of: next, pagesApart: 1), lose: Self.isPart(next, of: page, pagesApart: -1))
+        stepsByPage[index] = steps
+        return steps
+    }
+
+    private static func isPart(_ rows: [PageRow], of others: [PageRow], pagesApart: Int) -> Bool {
+        (rows.count...2 * rows.count).contains(others.count) && rows.allSatisfy { row in
+            others.contains { isSame(row, $0, pagesApart: pagesApart) }
         }
     }
 

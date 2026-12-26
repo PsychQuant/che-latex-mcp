@@ -82,6 +82,36 @@ struct EmptyBottomTests {
         #expect(result.listed.keys.sorted() == [3, 4])
     }
 
+    // spectra-scenario: layout-issues / Nearby pages have the same lines / a note on every step of a slide
+    @Test("A note that every step of a slide shows is the last line of each step")
+    func aNoteOnEveryStepIsTheLastLine() throws {
+        let footer = TestPDF.Item.text("Made up name", y: 40)
+        let steps = (1...6).map { count in
+            TestPDF.Page(items: [.text("Made up title", y: 780, size: 17), .text("1 A made up note.", y: 100, size: 8), footer]
+                + (0..<count).map { .text("Made up item \("abcdef".map(String.init)[$0])", y: 700 - 60 * Double($0)) })
+        }
+        let full = TestPDF.Page(items: TestPDF.body(40) + [footer])
+        let result = try measure([full] + steps + [full])
+        #expect(result.listed.isEmpty)
+        #expect((2...7).allSatisfy { result.ends($0, at: 98) })
+    }
+
+    // spectra-scenario: layout-issues / Nearby pages have the same lines / a page of running lines between short pages
+    @Test("A page with only a header and a footer between short pages is empty up to the header")
+    func aPageOfRunningLinesBetweenShortPagesIsEmpty() throws {
+        let running: [TestPDF.Item] = [.text("Made up title of the chapter", y: 820), .text("Made up name", y: 40)]
+        let result = try measure(["first", "second", nil, "third", "fourth"].map { word in
+            .init(items: running + (word.map { [.text("The \($0) made up line", y: 760)] } ?? []))
+        })
+        #expect(result.ends(3, at: 817))
+        #expect([1, 2, 4, 5].allSatisfy { result.ends($0, at: 757) })
+        // With no other page, the footer of the page in the middle is not found, but that of the pages around it is.
+        let three = try measure(["first", nil, "second"].map { word in
+            .init(items: running + (word.map { [.text("The \($0) made up line", y: 760)] } ?? []))
+        })
+        #expect(three.ends(1, at: 757) && three.ends(3, at: 757))
+    }
+
     // spectra-scenario: layout-issues / Nearby pages have the same lines / the same page twice
     @Test("A page that is the same as the next one has no footer", arguments: [[700.0, 500, 300, 100], [340, 260, 180, 100]])
     func aPageThatIsTheSameAsTheNextHasNoFooter(heights: [Double]) throws {

@@ -157,7 +157,8 @@ struct PageRangeTests {
     @Test("A listed part is cut to 40 characters, marks on a letter included")
     func aListedPartIsCut() {
         let long = "x" + String(repeating: "\u{301}", count: 100_000)
-        #expect(PageSelection("1,\(long)", pageCount: 5).notes("檢查").joined().unicodeScalars.count < 150)
+        let line = PageSelection("1,\(long)", pageCount: 5).notes("檢查").first { $0.contains("「") }
+        #expect(line?.split(separator: "」").first?.unicodeScalars.count == "- 「".unicodeScalars.count + 40)
     }
 
     // spectra-scenario: page-range / A part that is not used as written / many parts that name the same pages
@@ -172,12 +173,14 @@ struct PageRangeTests {
     @Test("A range that is not text is read as numbers or listed, not passed over", arguments: [
         (.int(2), [2], []), (.double(2), [2], []), (.array([1, 4]), [1, 4], []), (.array(["1-2", 5]), [1, 2, 5], []),
         (.int(-1), [], ["-1"]), (.double(1.5), [], ["1.5"]), (.double(1e20), [], ["100000000000000000000"]), (.bool(true), [], ["true"]), (.array([1, nil]), [1], ["null"]),
-        (.object(["from": 1]), [], ["不是文字的值"]), (.array([]), [], []), (.string("3"), [3], []),
+        (.object(["from": 1]), [], ["不是文字的值"]), (.data(Data("5".utf8)), [], ["data:"]), (.array([]), [], []), (.string("3"), [3], []),
     ] as [(Value, [Int], [String])])
     func aRangeThatIsNotTextIsReadAsNumbersOrListed(value: Value, pages: [Int], listed: [String]) throws {
         let selection = PageSelection(try #require(value.pageRange), pageCount: 5)
         #expect(selection.pages == pages)
         #expect(selection.unused.map(\.text) == listed)
+        if value == .double(1e20) { #expect(selection.unused.first?.reason.hasPrefix("超出範圍") == true) }
+        if value == .array([]) { #expect(selection.notes("檢查") == ["❌ 沒有檢查任何一頁：page_range 是空的"]) }
         #expect(Value.null.pageRange == nil)
     }
 
@@ -193,7 +196,7 @@ struct PageRangeTests {
         let (clientSide, serverSide) = await InMemoryTransport.createConnectedPair()
         try await server.start(transport: serverSide)
         _ = try await client.connect(transport: clientSide)
-        // `compile_diff` is not here, because it needs a repository and an installed LaTeX.
+        // `compile_diff` is not here, because it needs an installed LaTeX. The range is read once for all tools.
         for (tool, arguments) in [
             ("detect_layout_issues", ["pdf_path": .string(files.after)]),
             ("find_overlaps", ["pdf_path": .string(files.after)]),
